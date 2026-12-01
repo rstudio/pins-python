@@ -4,10 +4,11 @@ from pathlib import Path
 
 import fsspec
 import pandas as pd
+import polars as pl
 import pytest
 
 from pins._adaptors import create_adaptor
-from pins.config import PINS_ENV_INSECURE_READ
+from pins.config import PINS_ENV_DF_LIBRARY, PINS_ENV_INSECURE_READ
 from pins.drivers import default_title, load_data, load_path, save_data
 from pins.errors import PinsInsecureReadError
 from pins.meta import MetaRaw
@@ -37,6 +38,7 @@ class ExC:
     [
         (pd.DataFrame({"x": [1, 2]}), "somename: a pinned 2 x 1 DataFrame"),
         (pd.DataFrame({"x": [1], "y": [2]}), "somename: a pinned 1 x 2 DataFrame"),
+        (pl.DataFrame({"x": [1, 2]}), "somename: a pinned 2 x 1 DataFrame"),
         (ExC(), "somename: a pinned ExC object"),
         (ExC().D(), "somename: a pinned ExC.D object"),
         ([1, 2, 3], "somename: a pinned list object"),
@@ -77,6 +79,82 @@ def test_driver_roundtrip(tmp_path: Path, type_):
     obj = load_data(meta, fsspec.filesystem("file"), tmp_path, allow_pickle_read=True)
 
     assert df.equals(obj)
+
+
+@pytest.mark.parametrize("type_", ["csv", "arrow", "parquet"])
+def test_driver_polars_roundtrip(tmp_path: Path, type_):
+    df = pl.DataFrame({"x": [1, 2, 3], "y": ["a", None, "c"]})
+
+    p_obj = tmp_path / "some_df"
+    res_fname = save_data(df, p_obj, type_)
+
+    meta = MetaRaw(Path(res_fname).name, type_, "my_pin")
+    obj = load_data(meta, fsspec.filesystem("file"), tmp_path, df_library="polars")
+
+    assert isinstance(obj, pl.DataFrame)
+    assert df.equals(obj)
+
+
+@pytest.mark.parametrize("type_", ["csv", "arrow", "parquet"])
+def test_driver_df_library_env_var(tmp_path: Path, type_, monkeypatch):
+    df = pd.DataFrame({"x": [1, 2, 3]})
+    res_fname = save_data(df, tmp_path / "some_df", type_)
+    meta = MetaRaw(Path(res_fname).name, type_, "my_pin")
+    fs = fsspec.filesystem("file")
+
+    monkeypatch.setenv(PINS_ENV_DF_LIBRARY, "polars")
+    assert isinstance(load_data(meta, fs, tmp_path), pl.DataFrame)
+
+    # an explicit value takes precedence over the env var
+    assert isinstance(load_data(meta, fs, tmp_path, df_library="pandas"), pd.DataFrame)
+
+
+def test_driver_df_library_invalid(tmp_path: Path):
+    res_fname = save_data(pd.DataFrame({"x": [1]}), tmp_path / "some_df", "csv")
+    meta = MetaRaw(Path(res_fname).name, "csv", "my_pin")
+
+    with pytest.raises(ValueError, match="df_library must be one of"):
+        load_data(meta, fsspec.filesystem("file"), tmp_path, df_library="spark")
+
+
+@pytest.mark.parametrize("type_", ["csv", "arrow", "parquet"])
+@pytest.mark.parametrize("src, dst", [("pandas", "polars"), ("polars", "pandas")])
+def test_driver_cross_library_roundtrip(tmp_path: Path, type_, src, dst):
+    import datetime as dt
+
+    expected = pl.DataFrame(
+        {
+            "i": [1, 2, 3],
+            "f": [1.5, None, 3.0],
+            "s": ["a", None, "c"],
+            "t": [dt.datetime(2024, 1, 1, 12), None, dt.datetime(2024, 1, 3)],
+        }
+    )
+    if type_ == "csv":
+        # csv does not store types, so datetimes come back as strings
+        expected = expected.drop("t")
+
+    obj = expected if src == "polars" else expected.to_pandas()
+    res_fname = save_data(obj, tmp_path / "some_df", type_)
+
+    meta = MetaRaw(Path(res_fname).name, type_, "my_pin")
+    res = load_data(meta, fsspec.filesystem("file"), tmp_path, df_library=dst)
+
+    if dst == "pandas":
+        assert isinstance(res, pd.DataFrame)
+        res = pl.from_pandas(res)
+    else:
+        assert isinstance(res, pl.DataFrame)
+
+    assert res.equals(expected)
+
+
+def test_polars_data_preview_matches_pandas():
+    data = {"x": [1.5, 2.5, None], "y": ["a", "b", "c"]}
+    pd_preview = create_adaptor(pd.DataFrame(data)).data_preview
+    pl_preview = create_adaptor(pl.DataFrame(data)).data_preview
+
+    assert pl_preview == pd_preview
 
 
 @pytest.mark.parametrize(

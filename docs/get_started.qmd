@@ -72,11 +72,13 @@ If you are using the Posit Connect board [](`~pins.board_connect`), then you mus
 
 Above, we saved the data as a CSV, but you can choose another option depending on your goals:
 
--   `type = "csv"` uses `to_csv()` from pandas to create a CSV file. CSVs are plain text and can be read easily by many applications, but they only support simple columns (e.g. numbers, strings), can take up a lot of disk space, and can be slow to read.
--   `type = "parquet"` uses `to_parquet()` from pandas to create a Parquet file. [Parquet](https://parquet.apache.org/) is a modern, language-independent, column-oriented file format for efficient data storage and retrieval. Parquet is an excellent choice for storing tabular data.
--   `type = "arrow"` uses `to_feather()` from pandas to create an Arrow/Feather file.
+-   `type = "csv"` creates a CSV file. CSVs are plain text and can be read easily by many applications, but they only support simple columns (e.g. numbers, strings), can take up a lot of disk space, and can be slow to read.
+-   `type = "parquet"` creates a Parquet file. [Parquet](https://parquet.apache.org/) is a modern, language-independent, column-oriented file format for efficient data storage and retrieval. Parquet is an excellent choice for storing tabular data.
+-   `type = "arrow"` creates an Arrow/Feather file.
 -   `type = "joblib"` uses `joblib.dump()` to create a binary Python data file, such as for storing a trained model. See the [joblib docs](https://joblib.readthedocs.io/en/latest/) for more information.
 -   `type = "json"` uses `json.dump()` to create a JSON file. Pretty much every programming language can read JSON files, but they only work well for nested lists.
+
+The `csv`, `parquet`, and `arrow` types work with both pandas and [polars](https://pola.rs/) DataFrames; see [Using polars](#using-polars).
 
 Note that when the data lives elsewhere, pins takes care of downloading and caching so that it's only re-downloaded when needed.
 That said, most boards transmit pins over HTTP, and this is going to be slow and possibly unreliable for very large pins.
@@ -87,6 +89,45 @@ Storing your data/object as a pin works well when you write from a single source
 
 - **Good** use for pins: an ETL pipeline that stores a model or summarized dataset once a day
 - **Bad** use for pins: a Shiny app that collects data from users, who may be using the app at the same time
+
+## Using polars
+
+pins can read and write [polars](https://pola.rs/) DataFrames as well as pandas DataFrames.
+Install pins with the polars extra to get a supported version of polars:
+
+```bash
+python -m pip install "pins[polars]"
+```
+
+To write a polars DataFrame, pass it to [](`~pins.boards.BaseBoard.pin_write`) with `type="csv"`, `"parquet"`, or `"arrow"`.
+pins detects that it is a polars DataFrame, so you don't need any extra arguments:
+
+```{python}
+import polars as pl
+
+board_pl = board_temp()
+board_pl.pin_write(pl.from_pandas(mtcars), "mtcars-pl", type="parquet")
+```
+
+By default, [](`~pins.boards.BaseBoard.pin_read`) returns tabular pins as pandas DataFrames, no matter which library wrote them.
+To read them as polars DataFrames instead, set `df_library` on the board:
+
+```{python}
+board_pl.df_library = "polars"
+board_pl.pin_read("mtcars-pl")
+```
+
+You can also set the `PINS_DF_LIBRARY` environment variable to `"polars"` to make polars the default for every board.
+If both are set, the board's `df_library` takes precedence.
+
+Because pins stores data in standard file formats, a pin written from pandas can be read into polars, and the reverse.
+Use `type="parquet"` or `type="arrow"` for pins shared between libraries:
+these formats keep column types such as dates and datetimes, while a CSV reads them back as strings.
+
+::: {.callout-note}
+Arrow files written from polars use newer Arrow string types.
+Reading them with pandas requires pyarrow 16 or later, and reading them from R requires a recent version of the arrow package.
+:::
 
 ## Metadata
 

@@ -18,7 +18,7 @@ from importlib_resources.abc import Traversable
 
 from ._adaptors import Adaptor, create_adaptor
 from .cache import PinsCache
-from .config import get_allow_rsc_short_name
+from .config import DFLibrary, get_allow_rsc_short_name, get_df_library
 from .drivers import REQUIRES_SINGLE_FILE, default_title, load_data, load_file, save_data
 from .errors import PinsError, PinsVersionError
 from .meta import Meta, MetaFactory, MetaRaw
@@ -66,6 +66,28 @@ class BaseBoard:
         self.meta_factory = meta_factory
         self.versioned = versioned
         self.allow_pickle_read = allow_pickle_read
+        self._df_library: DFLibrary | None = None
+
+    @property
+    def df_library(self) -> DFLibrary | None:
+        """DataFrame library that `pin_read` uses for "csv", "arrow", and "parquet" pins.
+
+        Either "pandas" or "polars". If `None`, uses the `PINS_DF_LIBRARY`
+        environment variable, or "pandas" if that is unset.
+
+        Examples
+        --------
+        >>> from pins import board_temp
+        >>> board = board_temp()
+        >>> board.df_library = "polars"
+        """
+        return self._df_library
+
+    @df_library.setter
+    def df_library(self, value: DFLibrary | None) -> None:
+        if value is not None:
+            get_df_library(value)
+        self._df_library = value
 
     def pin_exists(self, name: str) -> bool:
         """Determine if a pin exists.
@@ -202,6 +224,12 @@ class BaseBoard:
         hash:
             A hash used to validate the retrieved pin data. If specified, it is
             compared against the `pin_hash` field retrieved by [](`~pins.boards.BaseBoard.pin_meta`).
+
+        Notes
+        -----
+        Pins of type "csv", "arrow", and "parquet" are returned as pandas DataFrames
+        by default. Set [](`~pins.boards.BaseBoard.df_library`) on the board, or the
+        `PINS_DF_LIBRARY` environment variable, to "polars" to return polars DataFrames.
 
         """
         meta = self.pin_fetch(name, version)
@@ -355,7 +383,7 @@ class BaseBoard:
         Parameters
         ----------
         x:
-            An object (e.g. a pandas DataFrame) to pin.
+            An object (e.g. a pandas or polars DataFrame) to pin.
         name:
             Pin name.
         type:
@@ -785,7 +813,11 @@ class BaseBoard:
     def _load_data(self, meta, pin_version_path):
         """Return the data object stored by a pin (e.g. a DataFrame)."""
         return load_data(
-            meta, self.fs, pin_version_path, allow_pickle_read=self.allow_pickle_read
+            meta,
+            self.fs,
+            pin_version_path,
+            allow_pickle_read=self.allow_pickle_read,
+            df_library=self.df_library,
         )
 
     # filesystem and cache methods --------------------------------------------

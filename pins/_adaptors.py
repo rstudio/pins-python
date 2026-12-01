@@ -9,16 +9,22 @@ from typing_extensions import TypeAlias
 
 if TYPE_CHECKING:
     import pandas as pd
+    import polars as pl
 
     PandasDataFrame: TypeAlias = pd.DataFrame
-    DataFrame: TypeAlias = PandasDataFrame
+    PolarsDataFrame: TypeAlias = pl.DataFrame
+    DataFrame: TypeAlias = "PandasDataFrame | PolarsDataFrame"
 
 
 class AbstractPandasFrame(AbstractBackend):
     _backends = [("pandas", "DataFrame")]
 
 
-AbstractDF: TypeAlias = AbstractPandasFrame
+class AbstractPolarsFrame(AbstractBackend):
+    _backends = [("polars", "DataFrame")]
+
+
+AbstractDF: TypeAlias = "AbstractPandasFrame | AbstractPolarsFrame"
 
 
 class Adaptor:
@@ -70,8 +76,6 @@ class Adaptor:
 
 
 class DFAdaptor(Adaptor):
-    _d: ClassVar[DataFrame]
-
     def __init__(self, data: DataFrame) -> None:
         super().__init__(data)
 
@@ -142,6 +146,37 @@ class PandasAdaptor(DFAdaptor):
         self._d.to_feather(file)
 
 
+class PolarsAdaptor(DFAdaptor):
+    _d: ClassVar[PolarsDataFrame]
+
+    def __init__(self, data: AbstractPolarsFrame) -> None:
+        super().__init__(data)
+
+    @property
+    def columns(self) -> list[Any]:
+        return self._d.columns
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        return self._d.shape
+
+    def head(self, n: int) -> PolarsAdaptor:
+        return PolarsAdaptor(self._d.head(n))
+
+    def to_json(self) -> str:
+        return self._d.write_json()
+
+    def write_csv(self, file: str) -> None:
+        self._d.write_csv(file)
+
+    def write_parquet(self, file: str) -> None:
+        self._d.write_parquet(file)
+
+    def write_feather(self, file: str) -> None:
+        # uses Arrow string_view, so readers need pyarrow>=16 or a recent R arrow
+        self._d.write_ipc(file)
+
+
 @overload
 def create_adaptor(obj: DataFrame) -> DFAdaptor: ...
 @overload
@@ -149,6 +184,8 @@ def create_adaptor(obj: Any) -> Adaptor: ...
 def create_adaptor(obj: Any | DataFrame) -> Adaptor | DFAdaptor:
     if isinstance(obj, AbstractPandasFrame):
         return PandasAdaptor(obj)
+    elif isinstance(obj, AbstractPolarsFrame):
+        return PolarsAdaptor(obj)
     elif isinstance(obj, Adaptor):
         return obj
     else:

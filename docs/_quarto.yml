@@ -121,6 +121,7 @@ quartodoc:
         - pin_versions_prune
         - pin_delete
         - pin_search
+        - df_library
 
 filters:
   - interlinks

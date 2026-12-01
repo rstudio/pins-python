@@ -54,11 +54,13 @@ doc = [
     "quartodoc",
 ]
 gcs = ["gcsfs"]
+polars = ["polars"]
 test = [
     "pins[azure]",
     "pins[gcs]",
     "pins[databricks]",
     "pins[aws]",
+    "pins[polars]",
     "fastparquet",
     "pip-tools",
     "pyarrow",

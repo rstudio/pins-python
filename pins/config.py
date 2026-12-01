@@ -9,6 +9,9 @@ PINS_ENV_CACHE_DIR = "PINS_CACHE_DIR"
 PINS_ENV_INSECURE_READ = "PINS_ALLOW_PICKLE_READ"
 PINS_ENV_ALLOW_RSC_SHORT_NAME = "PINS_ALLOW_RSC_SHORT_NAME"
 PINS_ENV_FEATURE_PREVIEW = "PINS_FEATURE_PREVIEW"
+PINS_ENV_DF_LIBRARY = "PINS_DF_LIBRARY"
+
+DF_LIBRARIES = ("pandas", "polars")
 
 pins_options = SimpleNamespace(quiet=False)
 
@@ -47,3 +50,15 @@ def get_allow_rsc_short_name():
 
 def get_feature_preview():
     return _interpret_int(PINS_ENV_FEATURE_PREVIEW)
+
+
+def get_df_library(df_library):
+    if df_library is None:
+        df_library = os.environ.get(PINS_ENV_DF_LIBRARY, "pandas")
+
+    if df_library not in DF_LIBRARIES:
+        raise ValueError(
+            f"df_library must be one of {DF_LIBRARIES}, but was {repr(df_library)}."
+        )
+
+    return df_library

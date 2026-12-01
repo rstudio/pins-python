@@ -66,6 +66,11 @@ class BaseBoard:
         self.meta_factory = meta_factory
         self.versioned = versioned
         self.allow_pickle_read = allow_pickle_read
+        self.df_library: str | None = None
+        """DataFrame library used by `pin_read` for table pins: "pandas" or "polars".
+
+        Defaults to the `PINS_DF_LIBRARY` environment variable, or "pandas" if unset.
+        """
 
     def pin_exists(self, name: str) -> bool:
         """Determine if a pin exists.
@@ -785,7 +790,11 @@ class BaseBoard:
     def _load_data(self, meta, pin_version_path):
         """Return the data object stored by a pin (e.g. a DataFrame)."""
         return load_data(
-            meta, self.fs, pin_version_path, allow_pickle_read=self.allow_pickle_read
+            meta,
+            self.fs,
+            pin_version_path,
+            allow_pickle_read=self.allow_pickle_read,
+            df_library=self.df_library,
         )
 
     # filesystem and cache methods --------------------------------------------

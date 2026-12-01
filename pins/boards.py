@@ -70,9 +70,16 @@ class BaseBoard:
 
     @property
     def df_library(self) -> DFLibrary | None:
-        """DataFrame library used by `pin_read` for table pins: "pandas" or "polars".
+        """DataFrame library that `pin_read` uses for "csv", "arrow", and "parquet" pins.
 
-        Defaults to the `PINS_DF_LIBRARY` environment variable, or "pandas" if unset.
+        Either "pandas" or "polars". If `None`, uses the `PINS_DF_LIBRARY`
+        environment variable, or "pandas" if that is unset.
+
+        Examples
+        --------
+        >>> from pins import board_temp
+        >>> board = board_temp()
+        >>> board.df_library = "polars"
         """
         return self._df_library
 
@@ -217,6 +224,12 @@ class BaseBoard:
         hash:
             A hash used to validate the retrieved pin data. If specified, it is
             compared against the `pin_hash` field retrieved by [](`~pins.boards.BaseBoard.pin_meta`).
+
+        Notes
+        -----
+        Pins of type "csv", "arrow", and "parquet" are returned as pandas DataFrames
+        by default. Set [](`~pins.boards.BaseBoard.df_library`) on the board, or the
+        `PINS_DF_LIBRARY` environment variable, to "polars" to return polars DataFrames.
 
         """
         meta = self.pin_fetch(name, version)
@@ -370,7 +383,7 @@ class BaseBoard:
         Parameters
         ----------
         x:
-            An object (e.g. a pandas DataFrame) to pin.
+            An object (e.g. a pandas or polars DataFrame) to pin.
         name:
             Pin name.
         type:

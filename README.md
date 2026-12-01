@@ -68,6 +68,8 @@ board.pin_write(mtcars.head(), "mtcars", type="csv")
 Above, we saved the data as a CSV, but depending on what you’re saving
 and who else you want to read it, you might use the `type` argument to
 instead save it as a `joblib`, `parquet`, or `json` file.
+You can pin [polars](https://pola.rs/) DataFrames too, by installing
+`pins[polars]`.
 
 You can later retrieve the pinned data with `.pin_read()`:
 

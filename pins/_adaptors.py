@@ -173,6 +173,7 @@ class PolarsAdaptor(DFAdaptor):
         self._d.write_parquet(file)
 
     def write_feather(self, file: str) -> None:
+        # uses Arrow string_view, so readers need pyarrow>=16 or a recent R arrow
         self._d.write_ipc(file)
 
 

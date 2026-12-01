@@ -117,6 +117,38 @@ def test_driver_df_library_invalid(tmp_path: Path):
         load_data(meta, fsspec.filesystem("file"), tmp_path, df_library="spark")
 
 
+@pytest.mark.parametrize("type_", ["csv", "arrow", "parquet"])
+@pytest.mark.parametrize("src, dst", [("pandas", "polars"), ("polars", "pandas")])
+def test_driver_cross_library_roundtrip(tmp_path: Path, type_, src, dst):
+    import datetime as dt
+
+    expected = pl.DataFrame(
+        {
+            "i": [1, 2, 3],
+            "f": [1.5, None, 3.0],
+            "s": ["a", None, "c"],
+            "t": [dt.datetime(2024, 1, 1, 12), None, dt.datetime(2024, 1, 3)],
+        }
+    )
+    if type_ == "csv":
+        # csv does not store types, so datetimes come back as strings
+        expected = expected.drop("t")
+
+    obj = expected if src == "polars" else expected.to_pandas()
+    res_fname = save_data(obj, tmp_path / "some_df", type_)
+
+    meta = MetaRaw(Path(res_fname).name, type_, "my_pin")
+    res = load_data(meta, fsspec.filesystem("file"), tmp_path, df_library=dst)
+
+    if dst == "pandas":
+        assert isinstance(res, pd.DataFrame)
+        res = pl.from_pandas(res)
+    else:
+        assert isinstance(res, pl.DataFrame)
+
+    assert res.equals(expected)
+
+
 def test_polars_data_preview_matches_pandas():
     data = {"x": [1.5, 2.5, None], "y": ["a", "b", "c"]}
     pd_preview = create_adaptor(pd.DataFrame(data)).data_preview

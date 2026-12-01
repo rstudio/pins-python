@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 import os
 from types import SimpleNamespace
+from typing import Literal, cast, get_args
 
 import appdirs
 
@@ -11,7 +14,8 @@ PINS_ENV_ALLOW_RSC_SHORT_NAME = "PINS_ALLOW_RSC_SHORT_NAME"
 PINS_ENV_FEATURE_PREVIEW = "PINS_FEATURE_PREVIEW"
 PINS_ENV_DF_LIBRARY = "PINS_DF_LIBRARY"
 
-DF_LIBRARIES = ("pandas", "polars")
+DFLibrary = Literal["pandas", "polars"]
+DF_LIBRARIES: tuple[DFLibrary, ...] = get_args(DFLibrary)
 
 pins_options = SimpleNamespace(quiet=False)
 
@@ -52,7 +56,7 @@ def get_feature_preview():
     return _interpret_int(PINS_ENV_FEATURE_PREVIEW)
 
 
-def get_df_library(df_library):
+def get_df_library(df_library: str | None) -> DFLibrary:
     if df_library is None:
         df_library = os.environ.get(PINS_ENV_DF_LIBRARY, "pandas")
 
@@ -61,4 +65,4 @@ def get_df_library(df_library):
             f"df_library must be one of {DF_LIBRARIES}, but was {repr(df_library)}."
         )
 
-    return df_library
+    return cast(DFLibrary, df_library)

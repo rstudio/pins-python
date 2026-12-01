@@ -4,7 +4,12 @@ from typing import Any
 
 from pins._adaptors import Adaptor, create_adaptor
 
-from .config import PINS_ENV_INSECURE_READ, get_allow_pickle_read, get_df_library
+from .config import (
+    PINS_ENV_INSECURE_READ,
+    DFLibrary,
+    get_allow_pickle_read,
+    get_df_library,
+)
 from .errors import PinsInsecureReadError
 from .meta import Meta
 
@@ -43,7 +48,7 @@ def load_data(
     fs,
     path_to_version: "str | None" = None,
     allow_pickle_read: "bool | None" = None,
-    df_library: "str | None" = None,
+    df_library: "DFLibrary | None" = None,
 ):
     """Return loaded data, based on meta type.
     Parameters

@@ -286,6 +286,10 @@ pluggy==1.6.0
     # via pytest
 plum-dispatch==2.5.7
     # via quartodoc
+polars==2.2.0
+    # via pins (pyproject.toml)
+polars-runtime-32==2.2.0
+    # via polars
 pre-commit==4.2.0
     # via pins (pyproject.toml)
 prompt-toolkit==3.0.51

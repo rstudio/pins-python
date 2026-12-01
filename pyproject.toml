@@ -54,7 +54,7 @@ doc = [
     "quartodoc",
 ]
 gcs = ["gcsfs"]
-polars = ["polars"]
+polars = ["polars>=1.0"]
 test = [
     "pins[azure]",
     "pins[gcs]",

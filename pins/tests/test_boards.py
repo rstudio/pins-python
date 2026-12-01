@@ -120,6 +120,17 @@ def test_board_pin_write_roundtrip_polars():
     assert loaded_df.equals(df)
 
 
+def test_board_df_library_invalid():
+    from pins import board_temp
+
+    board = board_temp()
+
+    with pytest.raises(ValueError, match="df_library must be one of"):
+        board.df_library = "spark"
+
+    assert board.df_library is None
+
+
 @skip_if_dbc
 def test_board_pin_write_type_not_specified_error(board):
     class C:

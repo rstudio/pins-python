@@ -18,7 +18,7 @@ from importlib_resources.abc import Traversable
 
 from ._adaptors import Adaptor, create_adaptor
 from .cache import PinsCache
-from .config import get_allow_rsc_short_name
+from .config import DFLibrary, get_allow_rsc_short_name, get_df_library
 from .drivers import REQUIRES_SINGLE_FILE, default_title, load_data, load_file, save_data
 from .errors import PinsError, PinsVersionError
 from .meta import Meta, MetaFactory, MetaRaw
@@ -66,11 +66,21 @@ class BaseBoard:
         self.meta_factory = meta_factory
         self.versioned = versioned
         self.allow_pickle_read = allow_pickle_read
-        self.df_library: str | None = None
+        self._df_library: DFLibrary | None = None
+
+    @property
+    def df_library(self) -> DFLibrary | None:
         """DataFrame library used by `pin_read` for table pins: "pandas" or "polars".
 
         Defaults to the `PINS_DF_LIBRARY` environment variable, or "pandas" if unset.
         """
+        return self._df_library
+
+    @df_library.setter
+    def df_library(self, value: DFLibrary | None) -> None:
+        if value is not None:
+            get_df_library(value)
+        self._df_library = value
 
     def pin_exists(self, name: str) -> bool:
         """Determine if a pin exists.

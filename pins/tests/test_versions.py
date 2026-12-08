@@ -60,3 +60,77 @@ def test_version_from_files_multiple():
     combined = xxhash.xxh64(b"123").hexdigest() + xxhash.xxh64(b"456").hexdigest()
     assert v.hash == xxhash.xxh64(combined.encode("utf-8")).hexdigest()
     assert v.created == EXAMPLE_DATE
+
+
+MIB = 1024 * 1024
+
+
+class TrackingStream(BytesIO):
+    def __init__(self, data):
+        super().__init__(data)
+        self.read_sizes = []
+
+    def read(self, size=-1):
+        self.read_sizes.append(size)
+        return super().read(size)
+
+
+@pytest.mark.parametrize(
+    "size",
+    [0, 1, MIB - 1, MIB, MIB + 1, 3 * MIB],
+)
+def test_version_hash_file_chunk_boundaries(size):
+    data = (bytes(range(256)) * (size // 256 + 1))[:size]
+
+    assert Version.hash_file(BytesIO(data)) == (xxhash.xxh64(data).hexdigest())
+
+
+def test_version_hash_file_bounded_reads():
+    data = b"x" * (3 * MIB + 1)
+    stream = TrackingStream(data)
+
+    digest = Version.hash_file(stream)
+
+    assert digest == xxhash.xxh64(data).hexdigest()
+    assert len(stream.read_sizes) > 1
+    assert all(0 < size <= MIB for size in stream.read_sizes)
+
+
+@pytest.mark.parametrize(
+    "block_size",
+    [1, 1024, MIB, 4 * MIB, -1],
+)
+def test_version_hash_file_custom_block_size(block_size):
+    data = b"pins hashing compatibility" * 100
+
+    digest = Version.hash_file(
+        BytesIO(data),
+        block_size=block_size,
+    )
+
+    assert digest == xxhash.xxh64(data).hexdigest()
+
+
+def test_version_from_large_stream():
+    data = b"x" * (3 * MIB + 1)
+    stream = TrackingStream(data)
+
+    version = Version.from_files([stream], EXAMPLE_DATE)
+
+    assert version.hash == xxhash.xxh64(data).hexdigest()
+    assert version.created == EXAMPLE_DATE
+    assert not stream.closed
+    assert len(stream.read_sizes) > 1
+    assert all(0 < size <= MIB for size in stream.read_sizes)
+
+
+def test_version_from_large_file(tmp_path):
+    path = tmp_path / "large_file.bin"
+    data = b"x" * (3 * MIB + 1)
+
+    path.write_bytes(data)
+
+    version = Version.from_files([path], EXAMPLE_DATE)
+
+    assert version.hash == xxhash.xxh64(data).hexdigest()
+    assert version.created == EXAMPLE_DATE

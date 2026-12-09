@@ -4,7 +4,12 @@ from typing import Any
 
 from pins._adaptors import Adaptor, create_adaptor
 
-from .config import PINS_ENV_INSECURE_READ, get_allow_pickle_read
+from .config import (
+    PINS_ENV_INSECURE_READ,
+    DFLibrary,
+    get_allow_pickle_read,
+    get_df_library,
+)
 from .errors import PinsInsecureReadError
 from .meta import Meta
 
@@ -43,6 +48,7 @@ def load_data(
     fs,
     path_to_version: "str | None" = None,
     allow_pickle_read: "bool | None" = None,
+    df_library: "DFLibrary | None" = None,
 ):
     """Return loaded data, based on meta type.
     Parameters
@@ -53,6 +59,9 @@ def load_data(
         An abstract filesystem with a method to .open() files.
     path_to_version:
         A filepath used as the parent directory the data to-be-loaded lives in.
+    df_library:
+        The DataFrame library ("pandas" or "polars") used to read table types.
+        Defaults to the PINS_DF_LIBRARY environment variable, or "pandas".
     """
 
     # TODO: extandable loading with deferred importing
@@ -67,32 +76,33 @@ def load_data(
         )
 
     with load_file(meta.file, fs, path_to_version, meta.type) as f:
-        if meta.type == "csv":
+        if meta.type in ("csv", "table", "arrow", "feather", "parquet"):
+            if get_df_library(df_library) == "polars":
+                try:
+                    import polars as pl
+                except ModuleNotFoundError:
+                    raise ModuleNotFoundError(
+                        "Install the 'polars' package to read pins with df_library='polars',"
+                        " e.g. `pip install 'pins[polars]'`."
+                    )
+
+                if meta.type in ("csv", "table"):
+                    return pl.read_csv(f)
+                elif meta.type in ("arrow", "feather"):
+                    return pl.read_ipc(f)
+                else:
+                    return pl.read_parquet(f)
+
             import pandas as pd
 
-            return pd.read_csv(f)
+            if meta.type in ("csv", "table"):
+                return pd.read_csv(f)
+            elif meta.type in ("arrow", "feather"):
+                return pd.read_feather(f)
+            else:
+                return pd.read_parquet(f)
 
-        elif meta.type == "arrow":
-            import pandas as pd
-
-            return pd.read_feather(f)
-
-        elif meta.type == "feather":
-            import pandas as pd
-
-            return pd.read_feather(f)
-
-        elif meta.type == "parquet":
-            import pandas as pd
-
-            return pd.read_parquet(f)
-
-        elif meta.type == "table":
-            import pandas as pd
-
-            return pd.read_csv(f)
-
-        elif meta.type == "joblib":
+        if meta.type == "joblib":
             import joblib
 
             return joblib.load(f)

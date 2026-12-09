@@ -104,6 +104,33 @@ def test_board_pin_write_roundtrip(board):
     assert loaded_df.equals(df)
 
 
+def test_board_pin_write_roundtrip_polars():
+    import polars as pl
+
+    from pins import board_temp
+
+    board = board_temp()
+    board.df_library = "polars"
+    df = pl.DataFrame({"x": [1, 2, 3], "y": ["a", "b", "c"]})
+
+    board.pin_write(df, "df_parquet", type="parquet")
+    loaded_df = board.pin_read("df_parquet")
+
+    assert isinstance(loaded_df, pl.DataFrame)
+    assert loaded_df.equals(df)
+
+
+def test_board_df_library_invalid():
+    from pins import board_temp
+
+    board = board_temp()
+
+    with pytest.raises(ValueError, match="df_library must be one of"):
+        board.df_library = "spark"
+
+    assert board.df_library is None
+
+
 @skip_if_dbc
 def test_board_pin_write_type_not_specified_error(board):
     class C:

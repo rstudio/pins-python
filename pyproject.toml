@@ -40,7 +40,8 @@ check = [
     "pyright==1.1.372", # Pinned; manually sync with .github/workflows/code-checks.yml
     "ruff==0.5.4", # Pinned; manually sync with pre-commit-config.yaml
     "types-appdirs",
-    "pins[databricks]"
+    "pins[databricks]",
+    "pins[polars]",
 ]
 databricks = ["databricks-sdk"]
 doc = [
@@ -51,11 +52,13 @@ doc = [
     "quartodoc",
 ]
 gcs = ["gcsfs"]
+polars = ["polars>=1.0"]
 test = [
     "pins[azure]",
     "pins[gcs]",
     "pins[databricks]",
     "pins[aws]",
+    "pins[polars]",
     "fastparquet",
     "pip-tools",
     "pyarrow",

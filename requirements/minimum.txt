@@ -6,3 +6,4 @@ joblib==1.2.0
 appdirs<2.0.0
 humanize==1.0.0
 databackend==0.0.3
+polars==1.0.0

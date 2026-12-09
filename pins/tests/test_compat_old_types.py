@@ -1,5 +1,6 @@
+from importlib.resources import files
+
 import pandas as pd
-from importlib_resources import files
 
 from pins import board_folder
 

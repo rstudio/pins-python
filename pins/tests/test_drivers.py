@@ -117,6 +117,18 @@ def test_driver_df_library_invalid(tmp_path: Path):
         load_data(meta, fsspec.filesystem("file"), tmp_path, df_library="spark")
 
 
+def test_driver_polars_not_installed(tmp_path: Path, monkeypatch):
+    import sys
+
+    res_fname = save_data(pd.DataFrame({"x": [1]}), tmp_path / "some_df", "csv")
+    meta = MetaRaw(Path(res_fname).name, "csv", "my_pin")
+
+    monkeypatch.setitem(sys.modules, "polars", None)
+
+    with pytest.raises(ModuleNotFoundError, match="pins\\[polars\\]"):
+        load_data(meta, fsspec.filesystem("file"), tmp_path, df_library="polars")
+
+
 @pytest.mark.parametrize("type_", ["csv", "arrow", "parquet"])
 @pytest.mark.parametrize("src, dst", [("pandas", "polars"), ("polars", "pandas")])
 def test_driver_cross_library_roundtrip(tmp_path: Path, type_, src, dst):

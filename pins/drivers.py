@@ -78,7 +78,13 @@ def load_data(
     with load_file(meta.file, fs, path_to_version, meta.type) as f:
         if meta.type in ("csv", "table", "arrow", "feather", "parquet"):
             if get_df_library(df_library) == "polars":
-                import polars as pl
+                try:
+                    import polars as pl
+                except ModuleNotFoundError:
+                    raise ModuleNotFoundError(
+                        "Install the 'polars' package to read pins with df_library='polars',"
+                        " e.g. `pip install 'pins[polars]'`."
+                    )
 
                 if meta.type in ("csv", "table"):
                     return pl.read_csv(f)

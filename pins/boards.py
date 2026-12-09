@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import functools
 import inspect
 import logging
@@ -8,12 +9,11 @@ import shutil
 import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
+from importlib.resources import files
+from importlib.resources.abc import Traversable
 from io import IOBase
 from pathlib import Path
 from typing import Any, Protocol
-
-from importlib_resources import files
-from importlib_resources.abc import Traversable
 
 from ._adaptors import Adaptor, create_adaptor
 from .cache import PinsCache
@@ -21,7 +21,7 @@ from .config import get_allow_rsc_short_name
 from .drivers import REQUIRES_SINGLE_FILE, default_title, load_data, load_file, save_data
 from .errors import PinsError, PinsVersionError
 from .meta import Meta, MetaFactory, MetaRaw
-from .utils import ExtendMethodDoc, inform, warn_deprecated
+from .utils import ExtendMethodDoc, fs_protocol, inform, warn_deprecated
 from .versions import VersionRaw, guess_version, version_setup
 
 _log = logging.getLogger(__name__)
@@ -156,9 +156,10 @@ class BaseBoard:
         meta_name = self.meta_factory.get_meta_name(*components)
 
         path_meta = self.construct_path([*components, meta_name])
-        f, local = self._open_pin_meta(path_meta)
-
-        meta = self.meta_factory.read_pin_yaml(f, pin_name, selected_version, local=local)
+        with self._open_pin_meta(path_meta) as (f, local):
+            meta = self.meta_factory.read_pin_yaml(
+                f, pin_name, selected_version, local=local
+            )
 
         return meta
 
@@ -788,14 +789,15 @@ class BaseBoard:
 
     # filesystem and cache methods --------------------------------------------
 
+    @contextlib.contextmanager
     def _open_pin_meta(self, path):
-        f = self.fs.open(path)
-        self._touch_cache(path)
+        with self.fs.open(path) as f:
+            self._touch_cache(path)
 
-        # optional additional data to put in Meta.local
-        local = {}
+            # optional additional data to put in Meta.local
+            local = {}
 
-        return f, local
+            yield f, local
 
     def _get_cache_path(self, pin_name, version=None, fname=None):
         version_part = [version] if version is not None else []
@@ -855,22 +857,23 @@ def board_deparse(board: BaseBoard):
     else:
         allow_pickle = ""
 
-    prot = board.fs.protocol
+    prot = fs_protocol(board.fs)
+    prots = {prot} if isinstance(prot, str) else set(prot)
 
-    if prot == "rsc":
+    if "rsc" in prots:
         url = board.fs.api.server_url
         return f"board_connect(server_url={repr(url)}{allow_pickle})"
-    elif prot in ["file", ("file", "local")]:
+    elif "file" in prots:
         return f"board_folder({repr(board.board)}{allow_pickle})"
-    elif set(prot) == {"s3", "s3a"}:
+    elif prots & {"s3", "s3a"}:
         return f"board_s3({repr(board.board)}{allow_pickle})"
-    elif prot == "abfs":
+    elif "abfs" in prots:
         return f"board_azure({repr(board.board)}{allow_pickle})"
-    elif set(prot) == {"gcs", "gs"} or prot == "gs":
+    elif prots & {"gcs", "gs"}:
         return f"board_gcs({repr(board.board)}{allow_pickle})"
-    elif prot == "http":
+    elif "http" in prots:
         return f"board_url({repr(board.board)}, {board.pin_paths}{allow_pickle})"
-    elif prot == "dbc":
+    elif "dbc" in prots:
         return f"board_databricks({repr(board.board)}{allow_pickle})"
     else:
         raise NotImplementedError(
@@ -927,15 +930,19 @@ class BoardManual(BaseBoard):
         # a file. here we need to create a stripped down form of metadata, since
         # a metadata file does not exist (and we can't pull files from a version dir).
         path_to_pin = self.construct_path([pin_name])
-        if self.fs.protocol == "http" and not path_to_pin.rstrip().endswith("/"):
+        prot = fs_protocol(self.fs)
+        is_http = prot == "http" or (not isinstance(prot, str) and "http" in prot)
+        if is_http and not path_to_pin.rstrip().endswith("/"):
             # create metadata, rather than read from a file
             return self.meta_factory.create_raw(path_to_pin, type="file", name=pin_name)
 
         # note that pins on this board should point to versions, so we use an
         # empty string to mark version (it ultimately is ignored)
         path_meta = self.construct_path([pin_name, "", meta_name])
-        f, local = self._open_pin_meta(path_meta)
-        meta = self.meta_factory.read_pin_yaml(f, pin_name, VersionRaw(""), local=local)
+        with self._open_pin_meta(path_meta) as (f, local):
+            meta = self.meta_factory.read_pin_yaml(
+                f, pin_name, VersionRaw(""), local=local
+            )
 
         # TODO(#59,#83): handle caching, and then re-enable pin_read.
         # self._touch_cache(path_meta)
@@ -1143,22 +1150,23 @@ class BoardRsConnect(BaseBoard):
             )
         super().pin_versions_prune(*args, **kwargs)
 
+    @contextlib.contextmanager
     def _open_pin_meta(self, path):
-        f = self.fs.open(path)
-        self._touch_cache(path)
+        with self.fs.open(path) as f:
+            self._touch_cache(path)
 
-        # optional additional data to put in Meta.local
-        user_name, content_name, bundle_id = str(path).split("/")[:3]
-        user_guid = self.fs._user_name_cache[user_name]
-        content_guid = self.fs._content_name_cache[(user_guid, content_name)]
+            # optional additional data to put in Meta.local
+            user_name, content_name, bundle_id = str(path).split("/")[:3]
+            user_guid = self.fs._user_name_cache[user_name]
+            content_guid = self.fs._content_name_cache[(user_guid, content_name)]
 
-        local = {
-            "content_id": content_guid,
-            "version": bundle_id,
-            "url": f"{self.fs.api.server_url}/content/{content_guid}/",
-        }
+            local = {
+                "content_id": content_guid,
+                "version": bundle_id,
+                "url": f"{self.fs.api.server_url}/content/{content_guid}/",
+            }
 
-        return f, local
+            yield f, local
 
     def validate_pin_name(self, name) -> None:
         # this should be the default behavior, expecting a full pin name.

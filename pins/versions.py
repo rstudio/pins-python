@@ -54,7 +54,7 @@ class Version(_VersionBase):
         return self.created.strftime(VERSION_TIME_FORMAT)
 
     @staticmethod
-    def hash_file(f: IOBase, block_size: int = -1) -> str:
+    def hash_file(f: IOBase, block_size: int = 1024 * 1024) -> str:
         # TODO: what kind of things implement the "buffer API"?
         hasher = xxh64()
         buf = f.read(block_size)
@@ -109,7 +109,7 @@ class Version(_VersionBase):
             combined_hashes = "".join(hashes)
 
             # Create an xxh64 hash of the combined string
-            hashes = [xxh64(combined_hashes).hexdigest()]
+            hashes = [xxh64(combined_hashes.encode("utf-8")).hexdigest()]
 
         return cls(created, hashes[0])
 

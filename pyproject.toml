@@ -10,40 +10,37 @@ maintainers = [{ name = "Isabel Zimmerman", email = "isabel.zimmerman@posit.co" 
 keywords = ["data", "tidyverse"]
 classifiers = [
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "License :: OSI Approved :: MIT License",
 ]
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 dynamic = ["version"]
 dependencies = [
     "appdirs<2",                # Using appdirs rather than platformdirs is deliberate, see https://github.com/rstudio/pins-python/pull/239
     "fsspec>=2022.2",
     "humanize>=1",
-    "importlib-metadata>=4.4",
-    "importlib-resources>=1.3",
     "jinja2>=2.10",
-    "joblib>=0.12",
-    "pandas>=0.23",
+    "joblib>=1.2",
+    "pandas>=2.2.2",
     "pyyaml>=3.13",
     "requests",
-    "xxhash>=1",
+    "xxhash>=3.1",
     "databackend>=0.0.3",
-    "typing_extensions"
 ]
 
 [project.optional-dependencies]
 aws = ["s3fs"]
-azure = ["adlfs"]
+azure = ["adlfs>=2024.4.1"]
 check = [
     "pre-commit",
     "pyright==1.1.372", # Pinned; manually sync with .github/workflows/code-checks.yml
     "ruff==0.5.4", # Pinned; manually sync with pre-commit-config.yaml
     "types-appdirs",
-    "databricks-sdk"
+    "pins[databricks]"
 ]
 databricks = ["databricks-sdk"]
 doc = [
@@ -55,18 +52,18 @@ doc = [
 ]
 gcs = ["gcsfs"]
 test = [
-    "adlfs>=2024.4.1",
+    "pins[azure]",
+    "pins[gcs]",
+    "pins[databricks]",
+    "pins[aws]",
     "fastparquet",
-    "gcsfs",
     "pip-tools",
     "pyarrow",
-    "pytest==7.1.3",
-    "pytest-cases",
+    "pytest>=8.4,<9", # pytest-cases is not yet compatible with pytest 9
+    "pytest-cases>=3.9.1",
     "pytest-dotenv",
-    "pytest-parallel",
-    "s3fs",
+    "pytest-xdist",
     "rdata",
-    "databricks-sdk",
 ]
 
 [build-system]
@@ -87,6 +84,10 @@ universal = 1
 [tool.pytest.ini_options]
 markers = [
     "fs_file: mark test to only run on local filesystem",
+    # NOTE: if you add a new marker here for a backend that requires credentials,
+    # be sure to exclude it from the test command in .github/workflows/ci.yml
+    # in the "test-fork" job, to avoid failing tests where GitHub Actions
+    # secrets aren't available.
     "fs_s3: mark test to only run on AWS S3 bucket filesystem",
     "fs_gcs: mark test to only run on Google Cloud Storage bucket filesystem",
     "fs_abfs: mark test to only run on Azure Datalake filesystem",
@@ -133,6 +134,7 @@ select = [
 ignore = [
     "E501", # Line too long
     "A002", # The pins interface includes builtin names in args, e.g. hash, id, etc.
+    "UP038", # isinstance with tuples is idiomatic; rule is deprecated in newer ruff
 ]
 
 [tool.codespell]

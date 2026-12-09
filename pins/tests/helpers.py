@@ -6,19 +6,20 @@ import shutil
 import uuid
 from datetime import datetime
 from functools import wraps
+from importlib.resources import files
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
 from fsspec import filesystem
-from importlib_resources import files
 
 from pins.boards import BaseBoard, BoardRsConnect
 from pins.constructors import board_databricks
+from pins.utils import fs_protocol
 
 DEFAULT_CREATION_DATE = datetime(2020, 1, 13, 23, 58, 59)
 
-RSC_SERVER_URL = "http://localhost:3939"
+RSC_SERVER_URL = os.getenv("CONNECT_SERVER")
 # TODO: should use pkg_resources for this path?
 RSC_KEYS_FNAME = "pins/tests/rsconnect_api_keys.json"
 
@@ -26,7 +27,7 @@ DATABRICKS_VOLUME = "/Volumes/workshops/my-board/my-volume/test"
 
 BOARD_CONFIG = {
     "file": {"path": ["PINS_TEST_FILE__PATH", None]},
-    "s3": {"path": ["PINS_TEST_S3__PATH", "ci-pins"]},
+    "s3": {"path": ["PINS_TEST_S3__PATH", "pins-test-hadley"]},
     "gcs": {"path": ["PINS_TEST_GCS__PATH", "pins-python"]},
     "abfs": {"path": ["PINS_TEST_AZURE__PATH", "ci-pins"]},
     "rsc": {"path": ["PINS_TEST_RSC__PATH", RSC_SERVER_URL]},
@@ -65,7 +66,7 @@ def skip_if_dbc(func):
                     board = arg_value
                     break
 
-        if board and board.fs.protocol == "dbc":
+        if board and fs_protocol(board.fs) == "dbc":
             pytest.skip("All Databricks tests must be read only")
 
         return func(*args, **kwargs)
@@ -101,7 +102,7 @@ def xfail_fs(*names):
         # Assumes a fixture named board is passed to the test
         @wraps(f)
         def wrapper(board, *args, **kwargs):
-            if board.fs.protocol in names:
+            if fs_protocol(board.fs) in names:
                 pytest.xfail()
                 return f(board, *args, **kwargs)
             else:

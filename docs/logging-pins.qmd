@@ -1,0 +1,29 @@
+---
+title: Configuring logging for pins
+---
+
+
+The pins package logs API calls made to Posit Connect boards, along with caching and pin versioning activity. This logging is invaluable for debugging connection issues, understanding data flow, and monitoring API usage. To enable and configure logging, you can use Python's built-in `logging` module.
+
+
+```python
+import logging
+
+# Configure pins logger
+pins_logger = logging.getLogger('pins')
+pins_logger.setLevel(logging.DEBUG)
+
+# Create console handler
+handler = logging.StreamHandler()
+handler.setLevel(logging.DEBUG)
+pins_logger.addHandler(handler)
+
+# Now use pins - all API calls will be logged
+import pins
+```
+
+With logging enabled at the `DEBUG` level, you'll see each API request pins makes to a Posit Connect board, including the HTTP method, URL, and request parameters. At the `INFO` level, pins also logs cache activity and the creation or replacement of pin versions.
+
+For cloud storage boards such as S3 or Google Cloud Storage, the underlying filesystem libraries have their own loggers, for example `logging.getLogger("s3fs")` or `logging.getLogger("gcsfs")`.
+
+You can extend this logger to fit your needs by adding formatters or sending all the logs to a file. To learn more about loggers, see the [Python logging documentation](https://docs.python.org/3/library/logging.html).

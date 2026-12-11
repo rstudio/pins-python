@@ -97,7 +97,7 @@ jobs:
           ALLOW_RSC_SHORT_NAME: 1
         with:
           # License file is valid until 2026-11-05
-          license: ${{ secrets.CONNECT_LICENSE }}
+          license: ${{ secrets.CONNECT_LICENSE_TESTING }}
           config-file: "script/setup-rsconnect/rstudio-connect.gcfg"
           command: |
             python script/setup-rsconnect/dump_api_keys.py pins/tests/rsconnect_api_keys.json

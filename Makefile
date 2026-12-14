@@ -9,7 +9,7 @@ README.md:
 test: test-most test-connect
 
 test-most:
-	pytest pins -m "not fs_rsc and not fs_s3" --workers 4 --tests-per-worker 1 -vv
+	pytest pins -m "not fs_rsc and not fs_s3" -n 4 -vv
 
 test-connect: install-connect-test-deps
 	with-connect --version $(CONNECT_VERSION) --license $(CONNECT_LICENSE) --config script/setup-rsconnect/rstudio-connect.gcfg -- $(MAKE) _test-connect

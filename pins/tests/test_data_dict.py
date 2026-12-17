@@ -60,6 +60,23 @@ def test_authored_metadata_roundtrip_without_cli(tmp_path, monkeypatch):
     assert board.pin_meta("data").user["data_dict"] == DICTIONARY + "# edit\n"
 
 
+def test_discovered_dictionary_preserves_board_prepare_override(tmp_path, monkeypatch):
+    (tmp_path / "data-dict.yaml").write_text(DICTIONARY, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    board = board_folder(tmp_path / "board")
+
+    class CustomBoard(type(board)):
+        def prepare_pin_version(self, *args, **kwargs):
+            (Path(args[0]) / "custom.txt").write_text("prepared", encoding="utf-8")
+            return super().prepare_pin_version(*args, **kwargs)
+
+    custom = CustomBoard(board.board, board.fs)
+    custom.pin_write(pd.DataFrame({"id": [1, 2]}), "data", type="csv")
+
+    assert custom.pin_meta("data").user["data_dict"] == DICTIONARY
+    assert next((tmp_path / "board").rglob("custom.txt")).read_text() == "prepared"
+
+
 @pytest.mark.parametrize("dictionary", [True, False, 42])
 def test_invalid_option(dictionary):
     with pytest.raises(PinsError, match="must be None or a YAML file path"):
@@ -209,7 +226,7 @@ def test_cli_repairs_non_executable_distribution_binary(tmp_path, monkeypatch):
             return binary
 
     monkeypatch.setattr(dd, "distribution", lambda _: Package())
-    monkeypatch.setattr(dd.shutil, "which", lambda _: None)
+    monkeypatch.setattr(dd.shutil, "which", lambda _: "/usr/local/bin/data-dict")
 
     assert dd._cli() == str(binary)
     assert binary.stat().st_mode & 0o100
@@ -232,6 +249,10 @@ def test_cli_falls_back_to_path_when_bundled_binary_is_not_executable(
     monkeypatch.setattr(dd, "distribution", lambda _: Package())
     monkeypatch.setattr(dd.shutil, "which", lambda _: "/usr/local/bin/data-dict")
 
+    def deny_chmod(*args, **kwargs):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "chmod", deny_chmod)
     assert dd._cli() == "/usr/local/bin/data-dict"
     assert binary.stat().st_mode & 0o100 == 0
 
@@ -412,6 +433,7 @@ def test_render_failure_cleans_temporary_yaml_and_leaves_index_absent(
         (["one.parquet"], MULTI_TABLE_DICTIONARY, None),
         (["DATA.PARQUET"], DICTIONARY, {"parquet": "DATA.PARQUET"}),
         (["one.csv"], DICTIONARY, None),
+        (["one.parquet", "data-dict.yaml"], DICTIONARY, {"parquet": "one.parquet"}),
     ],
 )
 def test_render_profiles_only_one_parquet_table(

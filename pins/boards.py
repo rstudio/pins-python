@@ -280,9 +280,14 @@ class BaseBoard:
             # create all pin data (e.g. data.txt, save object) to get the metadata.
             # For unversioned boards, this also will delete the most recent pin version,
             # ready for it to be replaced with a new one.
-            prepare = (
-                self._create_meta if dictionary_requested else self.prepare_pin_version
+            prepare = self.prepare_pin_version
+            # Custom overrides still own preparation of the complete bundle.
+            defer_finalization = (
+                dictionary_requested
+                and getattr(prepare, "__func__", None) is BaseBoard.prepare_pin_version
             )
+            if defer_finalization:
+                prepare = self._create_meta
             meta = prepare(
                 tmp_dir,
                 x,
@@ -313,7 +318,7 @@ class BaseBoard:
                     inform(log=_log, msg=msg)
                     return last_meta
 
-            if dictionary_requested:
+            if defer_finalization:
                 self._finalize_pin_version(tmp_dir, x, name, meta, versioned)
 
             # move pin to destination ----
@@ -733,13 +738,7 @@ class BaseBoard:
         created: datetime | None = None,
         object_name: str | list[str] | None = None,
     ):
-        """Prepare a complete version for direct bundle creation.
-
-        Dictionary writes call `_create_meta` and `_finalize_pin_version`
-        separately so identical-data writes skip drafting and rendering.
-        Custom board implementations should extend those hooks to support
-        dictionary writes.
-        """
+        """Prepare a complete version for publication or direct bundle creation."""
         meta = self._create_meta(
             pin_dir_path,
             x,

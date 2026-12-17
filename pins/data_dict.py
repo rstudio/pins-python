@@ -37,22 +37,25 @@ def _cli():
     except PackageNotFoundError:
         pass
 
-    binary = shutil.which("data-dict")
-    if binary:
-        return binary
-
+    repair_error = None
     if bundled is not None and os.name == "posix":
         try:
             bundled.chmod(bundled.stat().st_mode | 0o100)
         except OSError as error:
-            raise PinsError(
-                f"The bundled data-dict CLI is not executable and its user "
-                f"execute permission could not be added: {error}. "
-                "Install a working data-dict CLI on PATH."
-            ) from error
+            repair_error = error
         if os.access(bundled, os.X_OK):
             return str(bundled)
 
+    binary = shutil.which("data-dict")
+    if binary:
+        return binary
+
+    if repair_error is not None:
+        raise PinsError(
+            f"The bundled data-dict CLI is not executable and its user "
+            f"execute permission could not be added: {repair_error}. "
+            "Install a working data-dict CLI on PATH."
+        ) from repair_error
     if bundled is not None:
         raise PinsError(
             "The bundled data-dict CLI is not executable. "
@@ -193,7 +196,7 @@ def render(text, directory, files=(), *, filename="index.html"):
     if index.exists() or index.is_symlink():
         raise PinsError(f"Generating a data dictionary would overwrite {filename}.")
     files = [files] if isinstance(files, str) else list(files)
-    # shortcut: Profiles cover one Parquet file and one table; add explicit mapping for multiple tables.
+    files = [file for file in files if Path(file).name != "data-dict.yaml"]
     if (
         len(files) == 1
         and Path(files[0]).suffix.lower() == ".parquet"

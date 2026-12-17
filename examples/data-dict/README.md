@@ -31,7 +31,7 @@ Supply `--dictionary /path/to/data-dict.yaml` to attach an authored dictionary.
 The example uses its bundled `data-dict.yaml` by default. Use the `data-dict` CLI to draft a dictionary from your own Parquet files, then review it before publishing.
 The dictionary must omit table `source` fields so rendering does not depend on files on the publisher's machine.
 Attaching an authored dictionary to a folder board does not require the CLI.
-On supported platforms, pins installs the renderer. On other platforms, provide a `data-dict` 0.0.3 executable on `PATH`.
+Pins requests the renderer on Linux x86-64 and Arm64, macOS Intel and Apple silicon, and Windows x86-64. On these platforms, installation requires a wheel compatible with the operating system and C library. On other platforms, provide a `data-dict` 0.0.3 executable on `PATH`.
 For a pin with one Parquet file and one dictionary table, rendering profiles the pinned data and embeds column statistics in the dictionary view.
 The stored dictionary omits source paths; the renderer adds the bundle-relative Parquet path to a temporary copy.
 You can also supply YAML text in `metadata["data_dict"]`, using one dictionary input per call.

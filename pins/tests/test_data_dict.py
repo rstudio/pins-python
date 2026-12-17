@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -55,7 +55,7 @@ def test_authored_metadata_roundtrip_without_cli(tmp_path, monkeypatch):
         type="csv",
         metadata={"data_dict": DICTIONARY + "# edit\n"},
         force_identical_write=True,
-        created=datetime.now(timezone.utc) + timedelta(days=1),
+        created=datetime.now(UTC) + timedelta(days=1),
     )
     assert board.pin_meta("data").user["data_dict"] == DICTIONARY + "# edit\n"
 

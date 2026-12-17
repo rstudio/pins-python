@@ -28,6 +28,7 @@ jobs:
           - os: "ubuntu-latest"
             python: "3.11"
             requirements: "requirements/minimum.txt"
+            pytest_opts: "-n 4"
           - os: "macos-latest"
             python: "3.11"
             # ignore doctests, as they involve calls to github, and all mac machines
@@ -44,15 +45,16 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Install dependencies
         shell: bash
+        env:
+          REQUIREMENTS: ${{ matrix.requirements }}
         run: |
           python -m pip install --upgrade pip
 
-          # optionally install from requirements file
-          if [ $REQUIREMENTS ]; then
-            pip install -r $REQUIREMENTS
+          constraints=()
+          if [[ -n "$REQUIREMENTS" ]]; then
+            constraints=(-c "$REQUIREMENTS")
           fi
-
-          python -m pip install -e .[test]
+          python -m pip install "${constraints[@]}" -e '.[test]'
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
@@ -75,7 +77,6 @@ jobs:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
           PYTEST_OPTS: ${{ matrix.pytest_opts }}
-          REQUIREMENTS: ${{ matrix.requirements }}
           ACTION_OS: ${{ matrix.os }}
 
   test-connect:

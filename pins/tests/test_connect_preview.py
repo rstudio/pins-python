@@ -57,6 +57,18 @@ class Preview(HTMLParser):
             self.preview += text
 
 
+REMOVED_TEXT = [
+    "Data preview",
+    "Pin API",
+    "Published from",
+    "Shared data",
+    "Open data dictionary",
+    "Open full page",
+    "Files from this published version",
+    'class="badge"',
+]
+
+
 def test_standard_preview_preserves_data_and_escapes_content(tmp_path, monkeypatch):
     monkeypatch.setattr(dd, "_cli", lambda: pytest.fail("Unexpected CLI lookup"))
     attack = '</script><script>alert("unexpected")</script>'
@@ -80,7 +92,10 @@ def test_standard_preview_preserves_data_and_escapes_content(tmp_path, monkeypat
     assert "Download metadata" in page.panels["metadata"]
     assert "Download metadata" not in page.panels["overview"]
     assert attack not in html
-    assert "Data preview" in html and "Download metadata" in html
+    assert "<h2>Preview</h2>" in html and "Download metadata" in html
+    assert "Posit Connect Pin</span>" in html
+    for removed in REMOVED_TEXT:
+        assert removed not in html
     assert "<details" not in html
     assert "Sample &amp; important pin" in html
     assert "Publisher&#39;s &amp; shared description" in html
@@ -130,3 +145,28 @@ def test_preview_rejects_payload_collisions(tmp_path, monkeypatch, filename):
             object_name=[source.name],
         )
     assert source.read_text(encoding="utf-8") == "original payload"
+
+
+def test_dictionary_tab_embeds_the_frame_without_a_toolbar(tmp_path):
+    connect = board_connect(
+        server_url="https://connect.example.com", api_key="offline", cache=None
+    )
+    output = tmp_path / "bundle"
+    output.mkdir()
+    dictionary = "tables: [{name: data, columns: []}]"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(dd, "render", lambda *args, **kwargs: None)
+        connect.prepare_pin_version(
+            output,
+            pd.DataFrame({"id": [1]}),
+            "owner/data",
+            type="csv",
+            metadata={"data_dict": dictionary},
+        )
+    html = (output / "index.html").read_text(encoding="utf-8")
+    panel = Preview(html).panels["dictionary"]
+    assert "Data dictionary" in html
+    assert panel.strip() == ""
+    assert '<iframe class="dictionary-frame" src="dictionary.html"' in html
+    for removed in REMOVED_TEXT:
+        assert removed not in html

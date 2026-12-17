@@ -17,15 +17,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     dictionary_options = parser.add_mutually_exclusive_group()
-    dictionary_options.add_argument("--dictionary", type=Path)
+    dictionary_options.add_argument(
+        "--dictionary", type=Path, default=Path(__file__).with_name("data-dict.yaml")
+    )
     dictionary_options.add_argument("--no-dictionary", action="store_true")
     args = parser.parse_args()
-    if args.no_dictionary:
-        data_dict = None
-    elif args.dictionary is not None:
-        data_dict = args.dictionary
-    else:
-        data_dict = True
+    data_dict = None if args.no_dictionary else args.dictionary
     output = args.output.resolve()
     if output.exists() and any(output.iterdir()):
         parser.error("The output directory must be empty.")

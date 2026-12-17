@@ -1,4 +1,4 @@
-"""Optional data dictionary generation and Connect rendering."""
+"""Data dictionary discovery and Connect rendering."""
 
 from __future__ import annotations
 
@@ -9,13 +9,17 @@ import re
 import shutil
 import subprocess
 import tempfile
+from enum import Enum
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
-import pandas as pd
 import yaml
 
 from pins.errors import PinsError
+
+
+class DictionaryDiscovery(Enum):
+    AUTO = "auto"
 
 
 def _cli():
@@ -56,7 +60,7 @@ def _cli():
         )
     raise PinsError(
         "Data dictionary support requires the data-dict CLI. "
-        "Install pins[data-dict] or put data-dict on PATH."
+        "Install data-dict-yaml 0.0.3 or put data-dict on PATH."
     )
 
 
@@ -116,43 +120,30 @@ def _parse_portable(text):
     return document
 
 
-def _draft(paths, output):
-    paths = [Path(path).resolve() for path in paths]
-    _run(["draft", *paths, "-o", output])
-    return _parse(output.read_text(encoding="utf-8"))
+def _find_dictionary(x, *, upload):
+    if upload:
+        files = x if isinstance(x, (list, tuple)) else [x]
+        folders = {Path(file).parent.resolve() for file in files}
+        if len(folders) != 1:
+            return None
+        directory = folders.pop()
+    else:
+        directory = Path.cwd()
+    path = directory / "data-dict.yaml"
+    return path if path.is_file() else None
 
 
 def prepare_metadata(metadata, data_dict, x, *, upload=False):
     """Attach portable YAML without changing the caller's metadata."""
-    if data_dict is None and (metadata is None or "data_dict" not in metadata):
+    authored = metadata is not None and "data_dict" in metadata
+    if data_dict is DictionaryDiscovery.AUTO:
+        data_dict = None if authored else _find_dictionary(x, upload=upload)
+    if data_dict is None and not authored:
         return metadata
-    result = dict(metadata or {})
-    if data_dict is not None and "data_dict" in result:
+    if data_dict is not None and authored:
         raise PinsError("Supply data_dict or metadata['data_dict'], not both.")
-    if data_dict is True:
-        with tempfile.TemporaryDirectory() as temporary:
-            output = Path(temporary) / "data-dict.yaml"
-            if upload:
-                paths = [x] if isinstance(x, (str, Path)) else list(x)
-                if not paths or any(Path(p).suffix.lower() != ".parquet" for p in paths):
-                    raise PinsError(
-                        "data_dict=True for pin_upload requires Parquet files."
-                    )
-            else:
-                if not isinstance(x, pd.DataFrame):
-                    raise PinsError("data_dict=True for pin_write requires a DataFrame.")
-                paths = [Path(temporary) / "data.parquet"]
-                try:
-                    x.to_parquet(paths[0], engine="pyarrow", index=False)
-                except ImportError as error:
-                    raise PinsError(
-                        "Drafting a dictionary requires pins[data-dict]."
-                    ) from error
-            document = _draft(paths, output)
-            for table in document["tables"]:
-                table.pop("source", None)
-            result["data_dict"] = yaml.safe_dump(document, sort_keys=False)
-    elif isinstance(data_dict, (str, Path)):
+    result = dict(metadata or {})
+    if isinstance(data_dict, (str, Path)):
         path = Path(data_dict)
         try:
             result["data_dict"] = path.read_text(encoding="utf-8")
@@ -162,7 +153,7 @@ def prepare_metadata(metadata, data_dict, x, *, upload=False):
                 "Supply raw YAML in metadata['data_dict'] instead."
             ) from error
     elif data_dict is not None:
-        raise PinsError("data_dict must be None, True, or a YAML file path.")
+        raise PinsError("data_dict must be None or a YAML file path.")
     _parse_portable(result["data_dict"])
     return result
 

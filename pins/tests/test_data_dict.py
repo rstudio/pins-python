@@ -12,7 +12,15 @@ from pins import board_connect, board_folder
 from pins import data_dict as dd
 from pins.errors import PinsError
 
-DICTIONARY = "$version: 0.1.0\ntables:\n  - name: data\n    columns:\n      - name: id\n        type: integer\n"
+DICTIONARY = (
+    "$version: 0.1.0\n$learn_more: https://data-dict.tidyverse.org/\n"
+    "tables:\n  - name: data\n    columns:\n"
+    "      - name: id\n        type: number(id)\n        examples: [1, 2]\n"
+)
+PROFILE_DICTIONARY = DICTIONARY + (
+    "      - name: value\n        type: number\n        examples: [10, 30]\n"
+    "      - name: group\n        type: string\n        examples: [a, b]\n"
+)
 MULTI_TABLE_DICTIONARY = DICTIONARY + "  - name: other\n    columns: []\n"
 
 
@@ -22,7 +30,7 @@ def _require_cli():
     except PinsError:
         if os.getenv("PINS_REQUIRE_DATA_DICT_CLI") == "1":
             raise
-        pytest.skip("Optional data-dict CLI not installed")
+        pytest.skip("data-dict CLI not installed")
 
 
 def test_authored_metadata_roundtrip_without_cli(tmp_path, monkeypatch):
@@ -52,9 +60,9 @@ def test_authored_metadata_roundtrip_without_cli(tmp_path, monkeypatch):
     assert board.pin_meta("data").user["data_dict"] == DICTIONARY + "# edit\n"
 
 
-@pytest.mark.parametrize("dictionary", [False, 42])
+@pytest.mark.parametrize("dictionary", [True, False, 42])
 def test_invalid_option(dictionary):
-    with pytest.raises(PinsError, match="must be None, True"):
+    with pytest.raises(PinsError, match="must be None or a YAML file path"):
         dd.prepare_metadata(None, dictionary, None)
 
 
@@ -75,22 +83,58 @@ def test_invalid_yaml(text):
 
 def test_conflict_and_source_aliases():
     with pytest.raises(PinsError, match="not both"):
-        dd.prepare_metadata({"data_dict": DICTIONARY}, True, None)
+        dd.prepare_metadata({"data_dict": DICTIONARY}, "data-dict.yaml", None)
     text = "template: &table {name: data, source: {parquet: /secret/data.parquet}}\ntables: [*table]"
     with pytest.raises(PinsError, match="omit table source"):
         dd.prepare_metadata({"data_dict": text}, None, None)
 
 
-def test_draft_and_connect_entrypoint(tmp_path):
+def test_discovery_in_working_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data-dict.yaml").write_text(DICTIONARY, encoding="utf-8")
+    board = board_folder(tmp_path / "board")
+    frame = pd.DataFrame({"id": [1, 2]})
+
+    assert board.pin_write(frame, "auto", type="csv").user["data_dict"] == DICTIONARY
+    assert not board.pin_write(frame, "off", type="csv", data_dict=None).user
+    explicit = DICTIONARY + "# authored metadata"
+    assert (
+        board.pin_write(frame, "meta", type="csv", metadata={"data_dict": explicit}).user[
+            "data_dict"
+        ]
+        == explicit
+    )
+
+
+def test_upload_discovers_only_beside_files(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data-dict.yaml").write_text("invalid yaml for these files")
+    folder = tmp_path / "input"
+    folder.mkdir()
+    first = folder / "first.csv"
+    second = folder / "second.csv"
+    other = tmp_path / "other.csv"
+    for file in (first, second, other):
+        file.write_text("id\n1\n")
+    board = board_folder(tmp_path / "board")
+
+    assert not board.pin_upload(first, "no-dictionary").user
+    (folder / "data-dict.yaml").write_text(DICTIONARY, encoding="utf-8")
+    assert board.pin_upload(first, "single").user["data_dict"] == DICTIONARY
+    assert board.pin_upload([first, second], "paired").user["data_dict"] == DICTIONARY
+    assert not board.pin_upload([first, other], "mixed").user
+    assert not board.pin_upload(first, "off", data_dict=None).user
+    (folder / "data-dict.yaml").write_text("tables: []", encoding="utf-8")
+    with pytest.raises(PinsError, match="table mapping"):
+        board.pin_upload(first, "invalid")
+    assert not board.pin_exists("invalid")
+
+
+def test_authored_dictionary_and_connect_entrypoint(tmp_path):
     _require_cli()
-    pytest.importorskip("pyarrow")
-    frame = pd.DataFrame({"id": [1, 2], "value": [10.0, 20.0]})
+    frame = pd.DataFrame({"id": [1, 2]})
     local = board_folder(tmp_path / "board")
-    meta = local.pin_write(frame, "data", type="csv", data_dict=True)
-    document = yaml.safe_load(meta.user["data_dict"])
-    assert [c["name"] for c in document["tables"][0]["columns"]] == ["id", "value"]
-    assert "source" not in document["tables"][0]
-    pd.testing.assert_frame_equal(local.pin_read("data"), frame)
+    meta = local.pin_write(frame, "data", type="csv", metadata={"data_dict": DICTIONARY})
     connect = board_connect(
         server_url="https://example.com", api_key="offline", cache=None
     )
@@ -106,12 +150,8 @@ def test_draft_and_connect_entrypoint(tmp_path):
     )
     pd.testing.assert_frame_equal(pd.read_csv(output / prepared.file), frame)
     assert not (output / "lib").exists()
-    parquet = tmp_path / "upload.parquet"
-    frame.to_parquet(parquet, index=False)
-    uploaded = local.pin_upload(parquet, "upload", data_dict=True)
-    assert "source" not in yaml.safe_load(uploaded.user["data_dict"])["tables"][0]
     # A real CLI failure must abort rendering rather than use the default preview.
-    bad = DICTIONARY.replace("integer", "not-a-data-dict-type")
+    bad = DICTIONARY.replace("number(id)", "not-a-data-dict-type")
     failed = tmp_path / "failed"
     failed.mkdir()
     with pytest.raises(PinsError, match="data-dict failed"):
@@ -119,11 +159,7 @@ def test_draft_and_connect_entrypoint(tmp_path):
     assert not (failed / "index.html").exists()
 
 
-def test_unsupported_generation_and_collision(tmp_path):
-    with pytest.raises(PinsError, match="DataFrame"):
-        dd.prepare_metadata(None, True, {"id": [1]})
-    with pytest.raises(PinsError, match="Parquet"):
-        dd.prepare_metadata(None, True, "data.csv", upload=True)
+def test_render_does_not_overwrite_index(tmp_path):
     index = tmp_path / "index.html"
     index.write_text("publisher's original")
     with pytest.raises(PinsError, match="overwrite index.html"):
@@ -137,7 +173,7 @@ def test_missing_cli(monkeypatch):
 
     monkeypatch.setattr(dd, "distribution", missing)
     monkeypatch.setattr(dd.shutil, "which", lambda _: None)
-    with pytest.raises(PinsError, match="Install pins"):
+    with pytest.raises(PinsError, match="Install data-dict-yaml"):
         dd._cli()
 
 
@@ -231,7 +267,9 @@ def test_connect_parquet_profiles(tmp_path):
         {"id": [1, 2, 3], "value": [10.0, None, 30.0], "group": ["a", "b", "a"]}
     )
     local = board_folder(tmp_path / "board")
-    metadata = local.pin_write(frame, "data", type="parquet", data_dict=True).user
+    metadata = local.pin_write(
+        frame, "data", type="parquet", metadata={"data_dict": PROFILE_DICTIONARY}
+    ).user
     connect = board_connect(
         server_url="https://example.com", api_key="offline", cache=None
     )
@@ -303,40 +341,6 @@ def test_data_dict_file_errors_are_pins_errors(tmp_path, file_bytes):
 
     assert str(path) in str(error.value)
     assert "metadata['data_dict']" in str(error.value)
-
-
-def test_draft_uses_absolute_uploaded_paths(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    arguments = []
-
-    def draft(args):
-        arguments.extend(args)
-        Path(args[-1]).write_text(DICTIONARY, encoding="utf-8")
-
-    monkeypatch.setattr(dd, "_run", draft)
-    metadata = dd.prepare_metadata(None, True, "-data.parquet", upload=True)
-
-    assert arguments[0] == "draft"
-    assert arguments[1] == (tmp_path / "-data.parquet").resolve()
-    assert "source" not in yaml.safe_load(metadata["data_dict"])["tables"][0]
-
-
-def test_draft_accepts_multiple_uploaded_parquet_files(tmp_path, monkeypatch):
-    paths = [tmp_path / "one.parquet", tmp_path / "two.parquet"]
-    for path in paths:
-        path.touch()
-    arguments = []
-
-    def draft(args):
-        arguments.extend(args)
-        Path(args[-1]).write_text(DICTIONARY, encoding="utf-8")
-
-    monkeypatch.setattr(dd, "_run", draft)
-    metadata = dd.prepare_metadata(None, True, paths, upload=True)
-
-    assert arguments[0] == "draft"
-    assert arguments[1:3] == paths
-    assert "source" not in yaml.safe_load(metadata["data_dict"])["tables"][0]
 
 
 def test_run_rejects_unsupported_cli_version_before_command(monkeypatch):

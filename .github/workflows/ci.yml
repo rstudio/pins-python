@@ -94,7 +94,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[data-dict]' pytest
+          python -m pip install -e . pytest pyarrow
       - name: Run data dictionary tests and offline bundle example
         shell: bash
         run: |

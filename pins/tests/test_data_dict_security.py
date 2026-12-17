@@ -85,12 +85,12 @@ def test_real_cli_applies_policy_to_dictionary_prose(tmp_path):
     assert "<img src=x onerror=alert(1)>" not in html
 
 
-def test_identical_write_does_not_draft_or_render(tmp_path, monkeypatch, capsys):
+def test_identical_write_does_not_render(tmp_path, monkeypatch, capsys):
     frame = pd.DataFrame({"id": [1, 2]})
     board = board_folder(tmp_path / "board", versioned=False)
     board.pin_write(frame, "data", type="csv")
     monkeypatch.setattr(dd, "_cli", lambda: pytest.fail("Skipped write consulted CLI"))
-    board.pin_write(frame, "data", type="csv", data_dict=True)
+    board.pin_write(frame, "data", type="csv", metadata={"data_dict": DICTIONARY})
     assert "force_identical_write=True" in capsys.readouterr().err
     pd.testing.assert_frame_equal(board.pin_read("data"), frame)
 

@@ -21,6 +21,7 @@ from importlib_resources.abc import Traversable
 from ._adaptors import Adaptor, create_adaptor
 from .cache import PinsCache
 from .config import get_allow_rsc_short_name
+from .data_dict import DictionaryDiscovery, prepare_metadata
 from .drivers import REQUIRES_SINGLE_FILE, default_title, load_data, load_file, save_data
 from .errors import PinsError, PinsVersionError
 from .meta import Meta, MetaFactory, MetaRaw
@@ -235,17 +236,10 @@ class BaseBoard:
         created: datetime | None = None,
         *,
         force_identical_write: bool = False,
-        data_dict: bool | str | Path | None = None,
+        data_dict: str | Path | DictionaryDiscovery | None = DictionaryDiscovery.AUTO,
     ) -> Meta:
-        from pins.data_dict import prepare_metadata
-
-        if data_dict is True and metadata and "data_dict" in metadata:
-            raise PinsError("Supply data_dict or metadata['data_dict'], not both.")
-        if data_dict is not True:
-            metadata = prepare_metadata(metadata, data_dict, x, upload=type == "file")
-        dictionary_requested = data_dict is True or bool(
-            metadata and "data_dict" in metadata
-        )
+        metadata = prepare_metadata(metadata, data_dict, x, upload=type == "file")
+        dictionary_requested = metadata is not None and "data_dict" in metadata
         _type = type
         if _type == "feather":
             warn_deprecated(
@@ -312,7 +306,7 @@ class BaseBoard:
                         f'The hash of pin "{name}" has not changed. Your pin will not '
                         "be stored."
                     )
-                    if data_dict is True or (meta.user and "data_dict" in meta.user):
+                    if dictionary_requested:
                         msg += (
                             " To save dictionary or metadata changes, use "
                             "force_identical_write=True."
@@ -320,14 +314,6 @@ class BaseBoard:
                     inform(log=_log, msg=msg)
                     return last_meta
 
-            if data_dict is True:
-                meta.user = prepare_metadata(
-                    metadata, data_dict, x, upload=_type == "file"
-                )
-                with (Path(tmp_dir) / self.meta_factory.get_meta_name()).open(
-                    "w"
-                ) as stream:
-                    meta.to_pin_yaml(stream)
             if dictionary_requested:
                 self._finalize_pin_version(tmp_dir, x, name, meta, versioned)
 
@@ -380,7 +366,7 @@ class BaseBoard:
         created: datetime | None = None,
         *,
         force_identical_write: bool = False,
-        data_dict: bool | str | Path | None = None,
+        data_dict: str | Path | DictionaryDiscovery | None = DictionaryDiscovery.AUTO,
     ) -> Meta:
         """Write a pin object to the board.
 
@@ -403,10 +389,9 @@ class BaseBoard:
             A dictionary containing additional metadata to store with the pin.
             This gets stored on the Meta.user field.
         data_dict:
-            Optional YAML file path, or True to draft a dictionary from a DataFrame.
-            Stores YAML in metadata["data_dict"]. For Connect, the publisher renders
-            dictionary.html and index.html keeps the pin overview and dictionary view.
-            Requires the optional data-dict CLI for drafting and rendering.
+            A YAML file path. By default, looks for data-dict.yaml in the working
+            directory. Pass None to disable discovery, or supply YAML text in
+            metadata["data_dict"]. On Connect the dictionary appears as a preview tab.
         versioned:
             Whether the pin should be versioned. Defaults to versioning.
         created:
@@ -502,7 +487,7 @@ class BaseBoard:
         description=None,
         metadata=None,
         *,
-        data_dict: bool | str | Path | None = None,
+        data_dict: str | Path | DictionaryDiscovery | None = DictionaryDiscovery.AUTO,
         force_identical_write: bool = False,
     ):
         """Write a pin based on paths to one or more files.
@@ -527,9 +512,10 @@ class BaseBoard:
             A dictionary containing additional metadata to store with the pin.
             This gets stored on the Meta.user field.
         data_dict:
-            Optional YAML file path, or True to draft from Parquet files.
-            For Connect, the publisher renders dictionary.html; index.html keeps
-            the pin overview and adds the dictionary view.
+            A YAML file path. By default, looks for data-dict.yaml alongside the
+            uploaded files when they share a directory. Pass None to disable
+            discovery, or supply YAML text in metadata["data_dict"]. On Connect
+            the dictionary appears as a preview tab.
         force_identical_write:
             Store a new version even when only the metadata changes.
         """

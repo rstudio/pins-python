@@ -29,6 +29,10 @@ dependencies = [
     "joblib>=0.12",
     "pandas>=0.23",
     "pyyaml>=3.13",
+    # data-dict-yaml currently ships binary wheels for these platforms.
+    "data-dict-yaml>=0.0.3,<0.0.4; sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
+    "data-dict-yaml>=0.0.3,<0.0.4; sys_platform == 'darwin' and (platform_machine == 'x86_64' or platform_machine == 'arm64')",
+    "data-dict-yaml>=0.0.3,<0.0.4; sys_platform == 'win32' and platform_machine == 'AMD64'",
     "requests",
     "xxhash>=1",
     "databackend>=0.0.3",
@@ -36,7 +40,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-data-dict = ["data-dict-yaml>=0.0.3,<0.0.4", "pyarrow"]
 aws = ["s3fs"]
 azure = ["adlfs>=2024.4.1"]
 check = [

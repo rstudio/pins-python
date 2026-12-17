@@ -20,26 +20,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
-        os: ["ubuntu-24.04"]
-        pytest_opts: ["--workers 4 --tests-per-worker 1"]
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        os: ["ubuntu-latest"]
+        pytest_opts: ["-n 4"]
         requirements: [""]
         include:
-          - os: "ubuntu-24.04"
-            python: "3.9"
+          - os: "ubuntu-latest"
+            python: "3.11"
             requirements: "requirements/minimum.txt"
           - os: "macos-latest"
-            python: "3.10"
+            python: "3.11"
             # ignore doctests, as they involve calls to github, and all mac machines
             # use the same IP address
-            pytest_opts: "-k pins/tests"
+            pytest_opts: "-o addopts="
           - os: "windows-latest"
-            python: "3.10"
+            python: "3.11"
             # ignore doctests
-            pytest_opts: "-k pins/tests"
+            pytest_opts: "-o addopts="
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v4
         with:
           python-version: ${{ matrix.python }}
       - name: Install dependencies
@@ -75,9 +75,6 @@ jobs:
           PYTEST_OPTS: ${{ matrix.pytest_opts }}
           REQUIREMENTS: ${{ matrix.requirements }}
           ACTION_OS: ${{ matrix.os }}
-          # fixes error on macosx virtual machine with pytest-parallel
-          # https://github.com/browsertron/pytest-parallel/issues/93
-          no_proxy: "*"
 
   test-data-dict:
     name: "Test data dictionary CLI"
@@ -85,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -110,10 +107,10 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ !github.event.pull_request.head.repo.fork }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v4
         with:
-          python-version: "3.10"
+          python-version: "3.11"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -126,7 +123,7 @@ jobs:
           ALLOW_RSC_SHORT_NAME: 1
         with:
           # License file is valid until 2026-11-05
-          license: ${{ secrets.CONNECT_LICENSE }}
+          license: ${{ secrets.CONNECT_LICENSE_TESTING }}
           config-file: "script/setup-rsconnect/rstudio-connect.gcfg"
           command: |
             python script/setup-rsconnect/dump_api_keys.py pins/tests/rsconnect_api_keys.json
@@ -138,10 +135,10 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event.pull_request.head.repo.fork }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v4
         with:
-          python-version: "3.10"
+          python-version: "3.11"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -157,10 +154,10 @@ jobs:
     name: "Build Docs"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v4
         with:
-          python-version: "3.10"
+          python-version: "3.11"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -260,10 +257,10 @@ jobs:
     if: github.event_name == 'release'
     needs: [build-docs, tests]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v4
         with:
-          python-version: "3.10"
+          python-version: "3.11"
       - name: "Build Package"
         run: |
           python -m pip install build wheel

@@ -6,12 +6,12 @@ import shutil
 import uuid
 from datetime import datetime
 from functools import wraps
+from importlib.resources import files
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
 from fsspec import filesystem
-from importlib_resources import files
 
 from pins.boards import BaseBoard, BoardRsConnect
 from pins.constructors import board_databricks

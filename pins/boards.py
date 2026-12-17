@@ -10,13 +10,12 @@ import shutil
 import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
+from importlib.resources import files
+from importlib.resources.abc import Traversable
 from io import IOBase
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import quote
-
-from importlib_resources import files
-from importlib_resources.abc import Traversable
 
 from ._adaptors import Adaptor, create_adaptor
 from .cache import PinsCache

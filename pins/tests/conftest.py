@@ -1,9 +1,9 @@
 import os
 import tempfile
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
-from importlib_resources import files
 from pytest import mark as m
 
 from pins.tests.helpers import (

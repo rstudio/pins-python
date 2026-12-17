@@ -1,4 +1,5 @@
 import json
+import re
 from html.parser import HTMLParser
 
 import pandas as pd
@@ -64,9 +65,22 @@ REMOVED_TEXT = [
     "Shared data",
     "Open data dictionary",
     "Open full page",
+    "Explore column definitions",
     "Files from this published version",
     'class="badge"',
 ]
+
+
+def assert_stylesheet_urls_resolve(bundle):
+    """Every url(...) in the bundled pin.css must be a non-empty file in the bundle."""
+    css = (bundle / "pin.css").read_text(encoding="utf-8")
+    urls = re.findall(r"""url\(\s*["']?([^"')]+?)["']?\s*\)""", css)
+    assert {"fonts/open-sans-latin.woff2", "fonts/source-code-pro-latin.woff2"} <= set(
+        urls
+    )
+    for url in urls:
+        assert (bundle / url).is_file() and (bundle / url).stat().st_size > 0, url
+    assert (bundle / "fonts" / "OFL.txt").stat().st_size > 0
 
 
 def test_standard_preview_preserves_data_and_escapes_content(tmp_path, monkeypatch):
@@ -93,7 +107,9 @@ def test_standard_preview_preserves_data_and_escapes_content(tmp_path, monkeypat
     assert "Download metadata" not in page.panels["overview"]
     assert attack not in html
     assert "<h2>Preview</h2>" in html and "Download metadata" in html
-    assert "Posit Connect Pin</span>" in html
+    assert '<span class="brand-name">Posit Connect Pin</span>' in html
+    assert html.count("Data pin") == 1  # only the <title>
+    assert_stylesheet_urls_resolve(tmp_path)
     for removed in REMOVED_TEXT:
         assert removed not in html
     assert "<details" not in html
@@ -164,9 +180,11 @@ def test_dictionary_tab_embeds_the_frame_without_a_toolbar(tmp_path):
             metadata={"data_dict": dictionary},
         )
     html = (output / "index.html").read_text(encoding="utf-8")
-    panel = Preview(html).panels["dictionary"]
-    assert "Data dictionary" in html
-    assert panel.strip() == ""
-    assert '<iframe class="dictionary-frame" src="dictionary.html"' in html
+    panel = re.search(r'<section id="dictionary"[^>]*>(.*?)</section>', html, re.S)[1]
+    assert panel.strip() == (
+        '<iframe class="dictionary-frame" src="dictionary.html" '
+        'title="Data dictionary" loading="lazy"></iframe>'
+    )
+    assert "Data dictionary</a>" in html
     for removed in REMOVED_TEXT:
         assert removed not in html

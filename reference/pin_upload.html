@@ -83,7 +83,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-6d8ad5bf058aa19c6e9c9eb8796350c4.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-96e1dd801c79574f15eb0c7c83936878.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -196,7 +196,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    title<span class="op">=</span><span class="va">None</span>,</span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    description<span class="op">=</span><span class="va">None</span>,</span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    metadata<span class="op">=</span><span class="va">None</span>,</span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">*</span>,</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    data_dict<span class="op">=</span>DictionaryDiscovery.AUTO,</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    force_identical_write<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Write a pin based on paths to one or more files.</p>
 <p>This method simply uploads the files given, so they can be downloaded later using <a href="../reference/pin_download.html#pins.boards.BaseBoard.pin_download"><code>pin_download</code></a>.</p>
 <section id="parameters" class="level2 doc-section doc-section-parameters">
@@ -204,9 +207,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <table class="caption-top table">
 <colgroup>
 <col style="width: 5%">
-<col style="width: 8%">
-<col style="width: 80%">
-<col style="width: 5%">
+<col style="width: 10%">
+<col style="width: 78%">
+<col style="width: 6%">
 </colgroup>
 <thead>
 <tr class="header">
@@ -246,6 +249,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td></td>
 <td>A dictionary containing additional metadata to store with the pin. This gets stored on the Meta.user field.</td>
 <td><code>None</code></td>
+</tr>
+<tr class="even">
+<td>data_dict</td>
+<td>str | Path | DictionaryDiscovery | None</td>
+<td>A YAML file path. By default, looks for data-dict.yaml alongside the uploaded files when they share a directory. Discovery applies to uploaded files only. Pass a path to attach a dictionary from another place. Pass None to skip the dictionary, or supply YAML text in metadata[“data_dict”]. On Connect the dictionary appears as a preview tab.</td>
+<td><code>DictionaryDiscovery.AUTO</code></td>
+</tr>
+<tr class="odd">
+<td>force_identical_write</td>
+<td>bool</td>
+<td>Store a new version even when only the metadata changes.</td>
+<td><code>False</code></td>
 </tr>
 </tbody>
 </table>

@@ -319,6 +319,8 @@ class Snapshot:
                 dst_file = p_dst_dir / fname
                 if snap_file.is_dir():
                     assert dst_file.is_dir()
+                elif snap_file.suffix == ".woff2":
+                    assert snap_file.read_bytes() == dst_file.read_bytes()
                 else:
                     assert snap_file.read_text() == dst_file.read_text()
 

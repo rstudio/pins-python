@@ -27,6 +27,10 @@ dependencies = [
     "joblib>=1.2",
     "pandas>=2.2.2",
     "pyyaml>=3.13",
+    # data-dict-yaml currently ships binary wheels for these platforms.
+    "data-dict-yaml>=0.0.3,<0.0.4; sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
+    "data-dict-yaml>=0.0.3,<0.0.4; sys_platform == 'darwin' and (platform_machine == 'x86_64' or platform_machine == 'arm64')",
+    "data-dict-yaml>=0.0.3,<0.0.4; sys_platform == 'win32' and platform_machine == 'AMD64'",
     "requests",
     "xxhash>=3.1",
     "databackend>=0.0.3",

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import functools
 import inspect
+import json
 import logging
 import re
 import shutil
@@ -14,10 +16,12 @@ from importlib.resources.abc import Traversable
 from io import IOBase
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import quote
 
 from ._adaptors import Adaptor, create_adaptor
 from .cache import PinsCache
 from .config import get_allow_rsc_short_name
+from .data_dict import DictionaryDiscovery, prepare_metadata
 from .drivers import REQUIRES_SINGLE_FILE, default_title, load_data, load_file, save_data
 from .errors import PinsError, PinsVersionError
 from .meta import Meta, MetaFactory, MetaRaw
@@ -232,7 +236,10 @@ class BaseBoard:
         created: datetime | None = None,
         *,
         force_identical_write: bool = False,
+        data_dict: str | Path | DictionaryDiscovery | None = DictionaryDiscovery.AUTO,
     ) -> Meta:
+        metadata = prepare_metadata(metadata, data_dict, x, upload=type == "file")
+        dictionary_requested = metadata is not None and "data_dict" in metadata
         _type = type
         if _type == "feather":
             warn_deprecated(
@@ -274,7 +281,15 @@ class BaseBoard:
             # create all pin data (e.g. data.txt, save object) to get the metadata.
             # For unversioned boards, this also will delete the most recent pin version,
             # ready for it to be replaced with a new one.
-            meta = self.prepare_pin_version(
+            prepare = self.prepare_pin_version
+            # Custom overrides still own preparation of the complete bundle.
+            defer_finalization = (
+                dictionary_requested
+                and getattr(prepare, "__func__", None) is BaseBoard.prepare_pin_version
+            )
+            if defer_finalization:
+                prepare = self._create_meta
+            meta = prepare(
                 tmp_dir,
                 x,
                 pin_name,
@@ -294,10 +309,18 @@ class BaseBoard:
                 if last_hash == meta.pin_hash:
                     msg = (
                         f'The hash of pin "{name}" has not changed. Your pin will not '
-                        f"be stored.",
+                        "be stored."
                     )
+                    if dictionary_requested:
+                        msg += (
+                            " To save dictionary or metadata changes, use "
+                            "force_identical_write=True."
+                        )
                     inform(log=_log, msg=msg)
                     return last_meta
+
+            if defer_finalization:
+                self._finalize_pin_version(tmp_dir, x, name, meta, versioned)
 
             # move pin to destination ----
             # create pin version folder
@@ -348,6 +371,7 @@ class BaseBoard:
         created: datetime | None = None,
         *,
         force_identical_write: bool = False,
+        data_dict: str | Path | DictionaryDiscovery | None = DictionaryDiscovery.AUTO,
     ) -> Meta:
         """Write a pin object to the board.
 
@@ -369,6 +393,12 @@ class BaseBoard:
         metadata:
             A dictionary containing additional metadata to store with the pin.
             This gets stored on the Meta.user field.
+        data_dict:
+            A YAML file path. By default, looks for data-dict.yaml in the working
+            directory, but only when `x` is a data frame. Discovery does not apply
+            to other objects. Pass a path to attach a dictionary to another object.
+            Pass None to skip the dictionary, or supply YAML text in
+            metadata["data_dict"]. On Connect the dictionary appears as a preview tab.
         versioned:
             Whether the pin should be versioned. Defaults to versioning.
         created:
@@ -403,6 +433,7 @@ class BaseBoard:
             versioned,
             created,
             force_identical_write=force_identical_write,
+            data_dict=data_dict,
         )
 
     def pin_download(self, name, version=None, hash=None) -> Sequence[str]:
@@ -462,6 +493,9 @@ class BaseBoard:
         title=None,
         description=None,
         metadata=None,
+        *,
+        data_dict: str | Path | DictionaryDiscovery | None = DictionaryDiscovery.AUTO,
+        force_identical_write: bool = False,
     ):
         """Write a pin based on paths to one or more files.
 
@@ -484,6 +518,15 @@ class BaseBoard:
         metadata:
             A dictionary containing additional metadata to store with the pin.
             This gets stored on the Meta.user field.
+        data_dict:
+            A YAML file path. By default, looks for data-dict.yaml alongside the
+            uploaded files when they share a directory. Discovery applies to uploaded
+            files only. Pass a path to attach a dictionary from another place.
+            Pass None to skip the dictionary, or supply YAML text in
+            metadata["data_dict"]. On Connect the dictionary appears as a preview
+            tab.
+        force_identical_write:
+            Store a new version even when only the metadata changes.
         """
 
         if isinstance(paths, (list, tuple)):
@@ -499,6 +542,8 @@ class BaseBoard:
             title=title,
             description=description,
             metadata=metadata,
+            data_dict=data_dict,
+            force_identical_write=force_identical_write,
         )
 
     def pin_version_delete(self, name: str, version: str):
@@ -698,6 +743,7 @@ class BaseBoard:
         created: datetime | None = None,
         object_name: str | list[str] | None = None,
     ):
+        """Prepare a complete version for publication or direct bundle creation."""
         meta = self._create_meta(
             pin_dir_path,
             x,
@@ -711,10 +757,11 @@ class BaseBoard:
             object_name,
         )
 
-        # handle unversioned boards
-        version_setup(self, name, meta.version, versioned)
-
+        self._finalize_pin_version(pin_dir_path, x, name, meta, versioned)
         return meta
+
+    def _finalize_pin_version(self, pin_dir_path, x, name, meta, versioned):
+        version_setup(self, name, meta.version, versioned)
 
     def _create_meta(
         self,
@@ -753,6 +800,13 @@ class BaseBoard:
             p_obj = str(Path(pin_dir_path) / object_name)
         # file is saved locally in order to hash, calc size
         file_names = save_data(x, p_obj, type, apply_suffix)
+
+        metadata_name = self.meta_factory.get_meta_name()
+        payloads = [file_names] if isinstance(file_names, str) else file_names
+        if any(
+            Path(file).name.casefold() == metadata_name.casefold() for file in payloads
+        ):
+            raise PinsError(f"Generating pin metadata would overwrite {metadata_name}.")
 
         meta = self.meta_factory.create(
             pin_dir_path,
@@ -1210,7 +1264,7 @@ class BoardRsConnect(BaseBoard):
     def user_name(self):
         return self.fs.api.get_user()["username"]
 
-    def prepare_pin_version(self, pin_dir_path, x, name: str | None, *args, **kwargs):
+    def _create_meta(self, pin_dir_path, x, name: str | None, *args, **kwargs):
         # RSC pin names can have form <user_name>/<name>, but this will try to
         # create the object in a directory named <user_name>. So we grab just
         # the <name> part.
@@ -1220,47 +1274,68 @@ class BoardRsConnect(BaseBoard):
         # user passed, but guessing people want the long name?
         meta = super()._create_meta(pin_dir_path, x, short_name, *args, **kwargs)
         meta.name = name
+        return meta
 
-        # copy in files needed by index.html ----------------------------------
-        crnt_files = set([meta.file] if isinstance(meta.file, str) else meta.file)
-        to_add = [str(p) for p in self.html_assets_dir.rglob("*")]
-        overlap = set(to_add) & crnt_files
+    def _finalize_pin_version(self, pin_dir_path, x, name, meta, versioned):
+        has_dictionary = bool(meta.user and "data_dict" in meta.user)
+        all_files = [meta.file] if isinstance(meta.file, str) else meta.file
+        reserved = {
+            str(path.relative_to(self.html_assets_dir))
+            for path in self.html_assets_dir.rglob("*")
+        }
+        reserved.update({"data.txt", "manifest.json"})
+        if has_dictionary:
+            reserved.add("dictionary.html")
+        reserved = {file.casefold() for file in reserved}
+        overlap = {file for file in all_files if file.casefold() in reserved}
         if overlap:
             raise PinsError(
-                f"Generating an index.html would overwrite these files: {overlap}"
+                f"Generating a pin preview would overwrite these files: {overlap}"
             )
+        if has_dictionary:
+            from pins.data_dict import render
 
-        # recursively copy all assets into prepped pin version dir
+            render(
+                meta.user["data_dict"],
+                pin_dir_path,
+                meta.file,
+                filename="dictionary.html",
+            )
         shutil.copytree(self.html_assets_dir, pin_dir_path, dirs_exist_ok=True)
 
-        # render index.html ------------------------------------------------
+        # The snippet of a joblib pin must allow pickle reads, whatever this
+        # board was built with, because the pin cannot load without it.
+        is_joblib = meta.type == "joblib"
+        snippet_board = self
+        if is_joblib:
+            snippet_board = copy.copy(self)
+            snippet_board.allow_pickle_read = True
 
-        all_files = [meta.file] if isinstance(meta.file, str) else meta.file
-        pin_files = ", ".join(f"""<a href="{file}">{file}</a>""" for file in all_files)
-
+        preview = json.loads(create_adaptor(x).data_preview)
+        if preview.get("columns"):
+            preview["options"] = {
+                "rows": {"min": min(10, max(1, len(preview["data"]))), "max": 10}
+            }
         context = {
             "date": meta.version.created.replace(microsecond=0),
             "pin_name": self.path_to_pin(name),
-            "pin_files": pin_files,
+            "pin_name_literal": json.dumps(self.path_to_pin(name), ensure_ascii=False),
+            "pin_files": [
+                {"name": file, "url": quote(file, safe="")} for file in all_files
+            ],
             "pin_metadata": meta,
-            "board_deparse": board_deparse(self),
-            "data_preview": create_adaptor(x).data_preview,
+            "board_deparse": board_deparse(snippet_board),
+            "is_joblib": is_joblib,
+            "data_preview": json.dumps(preview).replace("<", "\\u003c"),
+            "has_preview": bool(preview.get("columns")),
+            "has_dictionary": has_dictionary,
+            "show_r": meta.type not in ["joblib"],
+            "read_method": "pin_download" if meta.type == "file" else "pin_read",
         }
-
-        # do not show r code if not round-trip friendly
-        if meta.type in ["joblib"]:
-            context["show_r_style"] = "display:none"
-        else:
-            context["show_r_style"] = ""
-
-        # render html template ----
-
         from jinja2 import Environment
 
-        env = Environment()
-        template = env.from_string(self.html_template.read_text())
-
+        env = Environment(autoescape=True, trim_blocks=True, lstrip_blocks=True)
+        template = env.from_string(self.html_template.read_text(encoding="utf-8"))
         rendered = template.render(context)
-        (Path(pin_dir_path) / "index.html").write_text(rendered)
-
+        (Path(pin_dir_path) / "index.html").write_text(rendered, encoding="utf-8")
         return meta

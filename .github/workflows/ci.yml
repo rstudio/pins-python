@@ -28,6 +28,7 @@ jobs:
           - os: "ubuntu-latest"
             python: "3.11"
             requirements: "requirements/minimum.txt"
+            pytest_opts: "-n 4"
           - os: "macos-latest"
             python: "3.11"
             # ignore doctests, as they involve calls to github, and all mac machines
@@ -38,28 +39,31 @@ jobs:
             # ignore doctests
             pytest_opts: "-o addopts="
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: Install dependencies
         shell: bash
+        env:
+          REQUIREMENTS: ${{ matrix.requirements }}
         run: |
           python -m pip install --upgrade pip
 
-          # optionally install from requirements file
-          if [ $REQUIREMENTS ]; then
-            pip install -r $REQUIREMENTS
+          constraints=()
+          if [[ -n "$REQUIREMENTS" ]]; then
+            constraints=(-c "$REQUIREMENTS")
           fi
+          python -m pip install "${constraints[@]}" -e '.[test]'
 
-          python -m pip install -e .[test]
-
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
       - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v0
+        uses: google-github-actions/setup-gcloud@v3
         with:
           project_id: siuba-tests
-          service_account_key: ${{ secrets.GCP_SA_KEY }}
-          export_default_credentials: true
       - name: Run tests
         shell: bash
         run: |
@@ -73,7 +77,6 @@ jobs:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
           PYTEST_OPTS: ${{ matrix.pytest_opts }}
-          REQUIREMENTS: ${{ matrix.requirements }}
           ACTION_OS: ${{ matrix.os }}
 
   test-data-dict:
@@ -103,12 +106,27 @@ jobs:
           PINS_REQUIRE_DATA_DICT_CLI: "1"
 
   test-connect:
-    name: "Test Posit Connect"
+    name: "Test Posit Connect (${{ matrix.connect-version }})"
     runs-on: ubuntu-latest
     if: ${{ !github.event.pull_request.head.repo.fork }}
+    strategy:
+      fail-fast: false
+      matrix:
+        connect-version:
+          - "preview"
+          - "release"
+          # Six-month samples within the 18-month support window.
+          - "2026.07.0"
+          - "2026.01.1"
+          - "2025.07.0"
+          # One release per year outside the support window.
+          - "2024.06.0"
+          - "2023.07.0"
+          # with-connect's bootstrap authentication requires 2022.10.0 or newer.
+          - "2022.10.0"
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Install dependencies
@@ -118,14 +136,16 @@ jobs:
           python -m pip install -e .
 
       - name: Run tests
-        uses: posit-dev/with-connect@main
+        uses: posit-dev/with-connect@0783dabdd24e360e985a4588ce1239c3dc31c542 # main
         env:
           ALLOW_RSC_SHORT_NAME: 1
         with:
+          version: ${{ matrix.connect-version }}
           # License file is valid until 2026-11-05
           license: ${{ secrets.CONNECT_LICENSE_TESTING }}
           config-file: "script/setup-rsconnect/rstudio-connect.gcfg"
           command: |
+            set -e
             python script/setup-rsconnect/dump_api_keys.py pins/tests/rsconnect_api_keys.json
             pytest pins -m "fs_rsc and not skip_on_github"
 
@@ -135,8 +155,8 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event.pull_request.head.repo.fork }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Install dependencies
@@ -154,8 +174,8 @@ jobs:
     name: "Build Docs"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Install dependencies
@@ -171,7 +191,7 @@ jobs:
         run: |
           make docs-build
       - name: Save docs artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: docs-html
           path: docs/_site
@@ -183,7 +203,7 @@ jobs:
     if: "${{github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork }}"
 
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: docs-html
           path: docs/_site
@@ -200,14 +220,13 @@ jobs:
       # create deployment ----
 
       - name: Create Github Deployment
-        uses: bobheadxi/deployments@v0.4.3
+        uses: bobheadxi/deployments@v1
         id: deployment
         with:
           step: start
           token: ${{ secrets.GITHUB_TOKEN }}
           env: ${{ env.RELEASE_NAME }}
           ref: ${{ github.head_ref }}
-          transient: true
           logs: 'https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}'
 
       # push docs ----
@@ -226,7 +245,7 @@ jobs:
       # update deployment ----
 
       - name: Update Github Deployment
-        uses: bobheadxi/deployments@v0.4.3
+        uses: bobheadxi/deployments@v1
         if: ${{ always() }}
         with:
           step: finish
@@ -243,11 +262,11 @@ jobs:
     needs: ["build-docs", "tests", "test-connect"]
     if: github.ref == 'refs/heads/main'
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: docs-html
           path: docs/_site
-      - uses: peaceiris/actions-gh-pages@v3
+      - uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: docs/_site
@@ -258,8 +277,8 @@ jobs:
     if: github.event_name == 'release'
     needs: [build-docs, tests]
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: "Build Package"

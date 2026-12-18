@@ -282,7 +282,9 @@ def test_rsconnect_api_ping(rsc_admin):
 def test_rsconnect_api_misc_get_content_bundle_file(rsc_short):
     content = rsc_short.post_content_item("test-content-bundle", "acl")
     bundle = create_content_bundle(rsc_short, content["guid"])
-    rsc_short.post_content_item_deploy(content["guid"], bundle["id"])
+    task = rsc_short.post_content_item_deploy(content["guid"], bundle["id"])
+    deployment = rsc_short.poll_tasks(task["task_id"])
+    assert deployment["code"] == 0
 
     with tempfile.NamedTemporaryFile() as tmp:
         rsc_short.misc_get_content_bundle_file(

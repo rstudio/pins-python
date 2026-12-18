@@ -19,6 +19,7 @@ from pins._adaptors import DFAdaptor, create_adaptor
 from pins.errors import PinsError
 
 OPT_OUT = "To publish without a data dictionary, use `data_dict=None`."
+AUTHORED_HINT = "Remove `metadata['data_dict']` or fix its YAML."
 
 
 class DictionaryDiscovery(Enum):
@@ -142,38 +143,45 @@ def _find_dictionary(x, *, upload):
     return path if path.is_file() else None
 
 
+def _abort(message, hint=None, cause=None):
+    """Raise a PinsError whose last line tells the user how to proceed."""
+    raise PinsError(message if hint is None else f"{message}\n{hint}") from cause
+
+
+def _validate(text, *, path, hint):
+    """Parse portable YAML. Name the source file in the error, if there is one."""
+    try:
+        return _parse_portable(text)
+    except PinsError as error:
+        where = "" if path is None else f"{path}: "
+        _abort(f"{where}{error}", hint, error)
+
+
 def prepare_metadata(metadata, data_dict, x, *, upload=False):
     """Attach portable YAML without changing the caller's metadata.
 
-    Every error for an invalid dictionary ends with the OPT_OUT sentence.
+    An error for a dictionary from a file ends with the OPT_OUT hint. An error
+    for authored metadata["data_dict"] ends with AUTHORED_HINT.
     """
-    try:
-        return _prepare_metadata(metadata, data_dict, x, upload=upload)
-    except PinsError as error:
-        raise PinsError(f"{error} {OPT_OUT}") from error
-
-
-def _prepare_metadata(metadata, data_dict, x, *, upload):
     authored = metadata is not None and "data_dict" in metadata
     if data_dict is DictionaryDiscovery.AUTO:
         data_dict = None if authored else _find_dictionary(x, upload=upload)
     if data_dict is None and not authored:
         return metadata
     if data_dict is not None and authored:
-        raise PinsError("Supply data_dict or metadata['data_dict'], not both.")
+        _abort("Supply data_dict or metadata['data_dict'], not both.")
     result = dict(metadata or {})
+    path = None
     if isinstance(data_dict, (str, Path)):
         path = Path(data_dict)
         try:
             result["data_dict"] = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as error:
-            raise PinsError(
-                f"Could not read data dictionary file {path}: {error}. "
-                "Supply raw YAML in metadata['data_dict'] instead."
-            ) from error
+            _abort(f"Could not read data dictionary file {path}: {error}", OPT_OUT, error)
     elif data_dict is not None:
-        raise PinsError("data_dict must be None or a YAML file path.")
-    _parse_portable(result["data_dict"])
+        _abort("data_dict must be None or a YAML file path.", OPT_OUT)
+    hint = AUTHORED_HINT if path is None else OPT_OUT
+    _validate(result["data_dict"], path=path, hint=hint)
     return result
 
 

@@ -351,8 +351,11 @@ def test_required_cli_fails_when_missing(monkeypatch):
         _require_cli()
 
 
-@pytest.mark.parametrize("file_bytes", [None, b"\xff"])
-def test_data_dict_file_errors_are_pins_errors(tmp_path, file_bytes):
+@pytest.mark.parametrize(
+    "file_bytes, cause",
+    [(None, FileNotFoundError), (b"\xff", UnicodeDecodeError)],
+)
+def test_data_dict_file_errors_are_pins_errors(tmp_path, file_bytes, cause):
     path = tmp_path / "dictionary.yaml"
     if file_bytes is not None:
         path.write_bytes(file_bytes)
@@ -360,8 +363,9 @@ def test_data_dict_file_errors_are_pins_errors(tmp_path, file_bytes):
     with pytest.raises(PinsError) as error:
         dd.prepare_metadata(None, path, None)
 
-    assert str(path) in str(error.value)
-    assert "metadata['data_dict']" in str(error.value)
+    assert str(error.value).startswith(f"Could not read data dictionary file {path}: ")
+    assert str(error.value).endswith(f"\n{OPT_OUT}")
+    assert isinstance(error.value.__cause__, cause)
 
 
 def test_run_rejects_unsupported_cli_version_before_command(monkeypatch):
@@ -534,25 +538,59 @@ def test_invalid_explicit_path_raises_with_opt_out(tmp_path, monkeypatch):
     assert not board.pin_exists("model")
 
 
+AUTHORED = "Remove `metadata['data_dict']` or fix its YAML."
+SOURCE_YAML = "tables: [{name: t, source: {parquet: p}}]"
+
+
 @pytest.mark.parametrize(
-    "call",
+    "call, hint",
     [
-        lambda: dd.prepare_metadata(None, True, None),
-        lambda: dd.prepare_metadata({"data_dict": "[broken"}, None, None),
-        lambda: dd.prepare_metadata({"data_dict": "tables: []"}, None, None),
-        lambda: dd.prepare_metadata({"data_dict": DICTIONARY}, "x.yaml", None),
-        lambda: dd.prepare_metadata(None, Path("missing.yaml"), None),
-        lambda: dd.prepare_metadata(
-            {"data_dict": "tables: [{name: t, source: {parquet: p}}]"}, None, None
-        ),
+        (lambda: dd.prepare_metadata(None, True, None), OPT_OUT),
+        (lambda: dd.prepare_metadata(None, Path("missing.yaml"), None), OPT_OUT),
+        (lambda: dd.prepare_metadata({"data_dict": "[broken"}, None, None), AUTHORED),
+        (lambda: dd.prepare_metadata({"data_dict": "tables: []"}, None, None), AUTHORED),
+        (lambda: dd.prepare_metadata({"data_dict": SOURCE_YAML}, None, None), AUTHORED),
+        (lambda: dd.prepare_metadata({"data_dict": 5}, None, None), AUTHORED),
+        (lambda: dd.prepare_metadata({"data_dict": DICTIONARY}, "x.yaml", None), None),
     ],
-    ids=["option", "yaml", "tables", "both", "unreadable", "source"],
+    ids=["option", "unreadable", "yaml", "tables", "source", "type", "both"],
 )
-def test_every_dictionary_error_ends_with_the_opt_out(call):
+def test_every_dictionary_error_ends_with_the_right_hint(call, hint):
     with pytest.raises(PinsError) as error:
         call()
-    assert str(error.value).endswith(f" {OPT_OUT}")
-    assert str(error.value).count(OPT_OUT) == 1
+    message = str(error.value)
+    if hint is None:
+        assert "\n" not in message
+        assert "not both" in message
+    else:
+        body, last_line = message.rsplit("\n", 1)
+        assert last_line == hint
+        assert OPT_OUT not in body and AUTHORED not in body
+
+
+@pytest.mark.parametrize("text", ["[broken", "tables: []"])
+def test_parse_errors_chain_the_original_error(tmp_path, text):
+    path = tmp_path / "bad.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(PinsError) as error:
+        dd.prepare_metadata(None, path, None)
+    chained = error.value.__cause__
+    assert isinstance(chained, PinsError)
+    # The inner error is the plain validation error, without a path or hint.
+    assert OPT_OUT not in str(chained) and str(path) not in str(chained)
+    if text == "[broken":
+        assert isinstance(chained.__cause__, yaml.YAMLError)
+
+
+def test_file_errors_name_the_source_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data-dict.yaml").write_text("tables: []", encoding="utf-8")
+    board = board_folder(tmp_path / "board")
+    with pytest.raises(PinsError) as error:
+        board.pin_write(pd.DataFrame({"id": [1]}), "frame", type="csv")
+    first = str(error.value).split("\n")[0]
+    assert first.startswith(f"{tmp_path / 'data-dict.yaml'}: ")
+    assert first.endswith("table mapping.")
 
 
 def test_invalid_upload_sidecar_error_ends_with_the_opt_out(tmp_path):

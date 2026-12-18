@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import functools
 import inspect
 import json
@@ -519,11 +520,11 @@ class BaseBoard:
             This gets stored on the Meta.user field.
         data_dict:
             A YAML file path. By default, looks for data-dict.yaml alongside the
-            uploaded files when they share a directory. Discovery applies to data
-            frames and uploaded files only. Pass a path to attach a dictionary
-            from another place. Pass None to skip the dictionary, or supply YAML
-            text in metadata["data_dict"]. On Connect the dictionary appears as a
-            preview tab.
+            uploaded files when they share a directory. Discovery applies to uploaded
+            files only. Pass a path to attach a dictionary from another place.
+            Pass None to skip the dictionary, or supply YAML text in
+            metadata["data_dict"]. On Connect the dictionary appears as a preview
+            tab.
         force_identical_write:
             Store a new version even when only the metadata changes.
         """
@@ -871,7 +872,7 @@ class BaseBoard:
         return touch_access_time(path_to_hashed)
 
 
-def board_deparse(board: BaseBoard, *, allow_pickle_read: bool | None = None):
+def board_deparse(board: BaseBoard):
     """Return a representation of how a board could be reconstructed.
 
     Note that this function does not try to represent the exact arguments used
@@ -882,8 +883,6 @@ def board_deparse(board: BaseBoard, *, allow_pickle_read: bool | None = None):
     ----------
     board:
         A pins board to be represented.
-    allow_pickle_read:
-        If not None, use this value instead of the board's own setting.
 
     Examples
     --------
@@ -907,10 +906,8 @@ def board_deparse(board: BaseBoard, *, allow_pickle_read: bool | None = None):
     >>> board_deparse(board_folder(path="a/b/c", allow_pickle_read=True))
     "board_folder('a/b/c', allow_pickle_read=True)"
     """
-    if allow_pickle_read is None:
-        allow_pickle_read = board.allow_pickle_read
-    if allow_pickle_read is not None:
-        allow_pickle = f", allow_pickle_read={repr(allow_pickle_read)}"
+    if board.allow_pickle_read is not None:
+        allow_pickle = f", allow_pickle_read={repr(board.allow_pickle_read)}"
     else:
         allow_pickle = ""
 
@@ -1306,6 +1303,14 @@ class BoardRsConnect(BaseBoard):
             )
         shutil.copytree(self.html_assets_dir, pin_dir_path, dirs_exist_ok=True)
 
+        # The snippet of a joblib pin must allow pickle reads, whatever this
+        # board was built with, because the pin cannot load without it.
+        is_joblib = meta.type == "joblib"
+        snippet_board = self
+        if is_joblib:
+            snippet_board = copy.copy(self)
+            snippet_board.allow_pickle_read = True
+
         preview = json.loads(create_adaptor(x).data_preview)
         if preview.get("columns"):
             preview["options"] = {
@@ -1319,10 +1324,8 @@ class BoardRsConnect(BaseBoard):
                 {"name": file, "url": quote(file, safe="")} for file in all_files
             ],
             "pin_metadata": meta,
-            "board_deparse": board_deparse(
-                self, allow_pickle_read=True if meta.type == "joblib" else None
-            ),
-            "is_joblib": meta.type == "joblib",
+            "board_deparse": board_deparse(snippet_board),
+            "is_joblib": is_joblib,
             "data_preview": json.dumps(preview).replace("<", "\\u003c"),
             "has_preview": bool(preview.get("columns")),
             "has_dictionary": has_dictionary,

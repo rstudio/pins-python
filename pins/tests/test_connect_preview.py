@@ -1,6 +1,7 @@
 import dataclasses
 import json
 import re
+from datetime import datetime
 from html.parser import HTMLParser
 from urllib.parse import quote
 
@@ -251,7 +252,7 @@ def _assert_no_table_preview(html, page):
 def test_object_pins_render_without_preview(tmp_path, monkeypatch, x, type):
     meta, html, page = _render(tmp_path, monkeypatch, x, type)
     _assert_no_table_preview(html, page)
-    assert 'id="use-data">Use this pin</h2>' in html
+    assert 'id="use-pin">Use this pin</h2>' in html
     assert meta.file in page.links  # the single data file is downloadable
     assert "Download metadata" in page.panels["metadata"]
     assert page.codes["pin-python"].endswith('board.pin_read("owner/thing")')
@@ -356,11 +357,21 @@ def test_page_copy_names_a_pin_not_data(tmp_path, monkeypatch):
         assert old not in html
 
 
-def test_version_always_renders_and_hash_renders_when_present(tmp_path, monkeypatch):
-    meta, html, _ = _render(tmp_path, monkeypatch, {"a": 1}, "json")
-    assert meta.pin_hash
-    assert f"<dt>Version</dt><dd>{meta.version.version}</dd>" in html
-    assert f"<dt>Content hash</dt><dd>{meta.pin_hash}</dd>" in html
+def _facts(html):
+    """The (label, value) pairs of the metadata rows, in page order."""
+    return re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", html)
+
+
+def test_metadata_rows_are_format_updated_hash_in_order(tmp_path, monkeypatch):
+    created = datetime(2020, 1, 13, 23, 58, 59)
+    meta, html, _ = _render(tmp_path, monkeypatch, {"a": 1}, "json", created=created)
+    assert re.fullmatch(r"[0-9a-f]{16}", meta.pin_hash)
+    assert _facts(html) == [
+        ("Format", "json"),
+        ("Last updated", "2020-01-13 23:58:59 UTC"),
+        ("Content hash", meta.pin_hash),
+    ]
+    assert "Version" not in html
 
 
 @pytest.mark.parametrize("missing", [None, ""])
@@ -371,6 +382,6 @@ def test_missing_hash_renders_no_hash_row(tmp_path, monkeypatch, missing):
     out.mkdir()
     _connect()._finalize_pin_version(out, {"a": 1}, "owner/thing", meta, True)
     html = (out / "index.html").read_text(encoding="utf-8")
+    assert [label for label, _ in _facts(html)] == ["Format", "Last updated"]
     assert "Content hash" not in html
     assert "None" not in html
-    assert f"<dt>Version</dt><dd>{meta.version.version}</dd>" in html

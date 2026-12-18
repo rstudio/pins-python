@@ -301,7 +301,7 @@ def test_connect_parquet_profiles(tmp_path):
     )
     overview = (output / "index.html").read_text(encoding="utf-8")
     assert 'src="dictionary.html"' in overview
-    assert "Download metadata" in overview and "Use this data" in overview
+    assert "Download metadata" in overview and "Use this pin" in overview
     html = (output / "dictionary.html").read_text(encoding="utf-8")
     assert '<script src="theme.js"></script>' in html
     assert "#theme-toggle{display:none}" in html
@@ -469,3 +469,99 @@ def test_render_preserves_existing_dangling_symlink(tmp_path):
             "tables: [{name: data, columns: []}]", tmp_path, filename="dictionary.html"
         )
     assert index.is_symlink()
+
+
+OPT_OUT = "To publish without a data dictionary, use `data_dict=None`."
+
+
+class _Model:
+    def __init__(self):
+        self.coef_ = [1.0]
+
+
+@pytest.mark.parametrize(
+    "x, type",
+    [(_Model(), "joblib"), ({"a": 1}, "json"), ([1, 2], "json")],
+    ids=["joblib", "json-dict", "json-list"],
+)
+@pytest.mark.parametrize("sidecar", [DICTIONARY, "tables: []"], ids=["valid", "invalid"])
+def test_working_directory_sidecar_is_ignored_for_other_objects(
+    tmp_path, monkeypatch, x, type, sidecar
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dd, "_cli", lambda: pytest.fail("Unexpected CLI lookup"))
+    (tmp_path / "data-dict.yaml").write_text(sidecar, encoding="utf-8")
+    board = board_folder(tmp_path / "board", allow_pickle_read=True)
+
+    meta = board.pin_write(x, "thing", type=type)
+
+    assert "data_dict" not in meta.user
+    assert "data_dict" not in board.pin_meta("thing").user
+
+
+def test_working_directory_sidecar_still_attaches_for_data_frames(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data-dict.yaml").write_text(DICTIONARY, encoding="utf-8")
+    board = board_folder(tmp_path / "board")
+
+    meta = board.pin_write(pd.DataFrame({"id": [1]}), "frame", type="csv")
+
+    assert meta.user["data_dict"] == DICTIONARY
+
+
+def test_explicit_path_attaches_to_other_objects(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "elsewhere.yaml"
+    path.write_text(DICTIONARY, encoding="utf-8")
+    board = board_folder(tmp_path / "board", allow_pickle_read=True)
+
+    meta = board.pin_write(_Model(), "model", type="joblib", data_dict=path)
+
+    assert meta.user["data_dict"] == DICTIONARY
+    assert board.pin_meta("model").user["data_dict"] == DICTIONARY
+
+
+def test_invalid_explicit_path_raises_with_opt_out(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "bad.yaml"
+    path.write_text("tables: []", encoding="utf-8")
+    board = board_folder(tmp_path / "board", allow_pickle_read=True)
+
+    with pytest.raises(PinsError, match="table mapping") as error:
+        board.pin_write(_Model(), "model", type="joblib", data_dict=path)
+
+    assert str(error.value).endswith(OPT_OUT)
+    assert not board.pin_exists("model")
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: dd.prepare_metadata(None, True, None),
+        lambda: dd.prepare_metadata({"data_dict": "[broken"}, None, None),
+        lambda: dd.prepare_metadata({"data_dict": "tables: []"}, None, None),
+        lambda: dd.prepare_metadata({"data_dict": DICTIONARY}, "x.yaml", None),
+        lambda: dd.prepare_metadata(None, Path("missing.yaml"), None),
+        lambda: dd.prepare_metadata(
+            {"data_dict": "tables: [{name: t, source: {parquet: p}}]"}, None, None
+        ),
+    ],
+    ids=["option", "yaml", "tables", "both", "unreadable", "source"],
+)
+def test_every_dictionary_error_ends_with_the_opt_out(call):
+    with pytest.raises(PinsError) as error:
+        call()
+    assert str(error.value).endswith(f" {OPT_OUT}")
+    assert str(error.value).count(OPT_OUT) == 1
+
+
+def test_invalid_upload_sidecar_error_ends_with_the_opt_out(tmp_path):
+    file = tmp_path / "a.csv"
+    file.write_text("id\n1\n")
+    (tmp_path / "data-dict.yaml").write_text("tables: []", encoding="utf-8")
+    board = board_folder(tmp_path / "board")
+
+    with pytest.raises(PinsError) as error:
+        board.pin_upload(file, "invalid")
+
+    assert str(error.value).endswith(OPT_OUT)

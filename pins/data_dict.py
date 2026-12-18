@@ -15,7 +15,10 @@ from pathlib import Path
 
 import yaml
 
+from pins._adaptors import DFAdaptor, create_adaptor
 from pins.errors import PinsError
+
+OPT_OUT = "To publish without a data dictionary, use `data_dict=None`."
 
 
 class DictionaryDiscovery(Enum):
@@ -131,13 +134,26 @@ def _find_dictionary(x, *, upload):
             return None
         directory = folders.pop()
     else:
+        # Only data frames discover the working-directory sidecar.
+        if not isinstance(create_adaptor(x), DFAdaptor):
+            return None
         directory = Path.cwd()
     path = directory / "data-dict.yaml"
     return path if path.is_file() else None
 
 
 def prepare_metadata(metadata, data_dict, x, *, upload=False):
-    """Attach portable YAML without changing the caller's metadata."""
+    """Attach portable YAML without changing the caller's metadata.
+
+    Every error for an invalid dictionary ends with the OPT_OUT sentence.
+    """
+    try:
+        return _prepare_metadata(metadata, data_dict, x, upload=upload)
+    except PinsError as error:
+        raise PinsError(f"{error} {OPT_OUT}") from error
+
+
+def _prepare_metadata(metadata, data_dict, x, *, upload):
     authored = metadata is not None and "data_dict" in metadata
     if data_dict is DictionaryDiscovery.AUTO:
         data_dict = None if authored else _find_dictionary(x, upload=upload)

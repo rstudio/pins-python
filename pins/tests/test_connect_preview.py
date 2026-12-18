@@ -1,6 +1,8 @@
+import dataclasses
 import json
 import re
 from html.parser import HTMLParser
+from urllib.parse import quote
 
 import pandas as pd
 import pytest
@@ -91,6 +93,7 @@ def test_standard_preview_preserves_data_and_escapes_content(tmp_path, monkeypat
     connect = board_connect(
         server_url="https://connect.example.com", api_key="offline", cache=None
     )
+    page_title = "owner/data&amp;&#39;s dataset · Posit Connect Pin"
     meta = connect.prepare_pin_version(
         tmp_path,
         frame,
@@ -101,14 +104,15 @@ def test_standard_preview_preserves_data_and_escapes_content(tmp_path, monkeypat
     )
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
     page = Preview(html)
-    assert " · Data pin</title>" in html
+    assert f"<title>{page_title}</title>" in html
     assert "#metadata" in page.links
     assert "Download metadata" in page.panels["metadata"]
     assert "Download metadata" not in page.panels["overview"]
     assert attack not in html
     assert "<h2>Preview</h2>" in html and "Download metadata" in html
     assert '<span class="brand-name">Posit Connect Pin</span>' in html
-    assert html.count("Data pin") == 1  # only the <title>
+    assert "Data pin" not in html
+    assert "Use this data" not in html
     assert_stylesheet_urls_resolve(tmp_path)
     for removed in REMOVED_TEXT:
         assert removed not in html
@@ -188,3 +192,185 @@ def test_dictionary_tab_embeds_the_frame_without_a_toolbar(tmp_path):
     assert "Data dictionary</a>" in html
     for removed in REMOVED_TEXT:
         assert removed not in html
+
+
+# Non-dataset pins ------------------------------------------------------------
+
+PICKLE_COMMENT = "# joblib pins can run code when loaded. Read only pins you trust."
+OPT_OUT = "To publish without a data dictionary, use `data_dict=None`."
+
+
+class FittedModel:
+    """A picklable stand-in for a fitted scikit-learn estimator."""
+
+    def __init__(self):
+        self.coef_ = [0.5, 1.5]
+
+
+def _connect():
+    return board_connect(
+        server_url="https://connect.example.com", api_key="offline", cache=None
+    )
+
+
+def _render(tmp_path, monkeypatch, x, type, name="owner/thing", **kwargs):
+    monkeypatch.setattr(dd, "_cli", lambda: pytest.fail("Unexpected CLI lookup"))
+    out = tmp_path / "bundle"
+    out.mkdir()
+    meta = _connect().prepare_pin_version(out, x, name, type=type, **kwargs)
+    html = (out / "index.html").read_text(encoding="utf-8")
+    return meta, html, Preview(html)
+
+
+def _file(tmp_path, name, content=b"payload"):
+    path = tmp_path / "src" / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(content)
+    return path
+
+
+def _assert_no_table_preview(html, page):
+    assert "<h2>Preview</h2>" not in html
+    assert "data-pagedtable" not in html
+    assert "pagedtable" not in page.preview
+    assert page.preview == ""
+    assert "Up to 100 rows" not in html
+    assert 'id="dictionary"' not in html
+    assert 'data-pin-view="dictionary"' not in html
+
+
+@pytest.mark.parametrize(
+    "x, type",
+    [
+        (FittedModel(), "joblib"),
+        ({"a": 1, "b": [1, 2]}, "json"),
+        ([1, 2, {"k": "v"}], "json"),
+    ],
+    ids=["joblib", "json-dict", "json-list"],
+)
+def test_object_pins_render_without_preview(tmp_path, monkeypatch, x, type):
+    meta, html, page = _render(tmp_path, monkeypatch, x, type)
+    _assert_no_table_preview(html, page)
+    assert 'id="use-data">Use this pin</h2>' in html
+    assert meta.file in page.links  # the single data file is downloadable
+    assert "Download metadata" in page.panels["metadata"]
+    assert page.codes["pin-python"].endswith('board.pin_read("owner/thing")')
+
+
+@pytest.mark.parametrize(
+    "filename, content",
+    [
+        ("model.pkl", b"\x80\x04\x95\x00\x00"),
+        ("archive.csv.gz", b"\x1f\x8b\x08\x00binary"),
+        ("data.csv", b"id,value\n1,2\n"),
+    ],
+)
+def test_single_file_pins_render_without_preview(
+    tmp_path, monkeypatch, filename, content
+):
+    path = _file(tmp_path, filename, content)
+    _, html, page = _render(
+        tmp_path, monkeypatch, [path], "file", object_name=[path.name]
+    )
+    _assert_no_table_preview(html, page)
+    assert quote(filename, safe="") in page.links
+    assert "<h2>Download files</h2>" in html
+    assert page.codes["pin-python"].endswith('board.pin_download("owner/thing")')
+    assert page.codes["pin-r"].endswith('pin_download(board, "owner/thing")')
+    assert "allow_pickle_read" not in html
+
+
+def test_multi_file_pin_lists_every_file(tmp_path, monkeypatch):
+    names = ["a.pkl", "b.bin", "c with space.txt"]
+    paths = [_file(tmp_path, name) for name in names]
+    _, html, page = _render(
+        tmp_path, monkeypatch, paths, "file", object_name=[p.name for p in paths]
+    )
+    _assert_no_table_preview(html, page)
+    for name in names:
+        assert f'href="{quote(name, safe="")}" download' in html
+        assert f"<span>{name}</span>" in html
+    assert html.count('class="file-link"') == len(names)
+
+
+def test_pandas_csv_pin_keeps_preview(tmp_path, monkeypatch):
+    _, html, page = _render(tmp_path, monkeypatch, pd.DataFrame({"v": [1, 2]}), "csv")
+    assert "<h2>Preview</h2>" in html
+    assert [row["v"] for row in json.loads(page.preview)["data"]] == [1, 2]
+
+
+def test_joblib_snippet_always_allows_pickle_and_warns(tmp_path, monkeypatch):
+    _, html, page = _render(tmp_path, monkeypatch, FittedModel(), "joblib")
+    python = page.codes["pin-python"]
+    assert "allow_pickle_read=True" in python
+    assert python.count(PICKLE_COMMENT) == 1
+    # The comment sits directly before the read line.
+    assert python.endswith(f'{PICKLE_COMMENT}\nboard.pin_read("owner/thing")')
+    assert "pin-r" not in page.codes
+
+
+def test_joblib_snippet_overrides_a_board_that_denies_pickles(tmp_path, monkeypatch):
+    monkeypatch.setattr(dd, "_cli", lambda: pytest.fail("Unexpected CLI lookup"))
+    out = tmp_path / "bundle"
+    out.mkdir()
+    connect = board_connect(
+        server_url="https://connect.example.com",
+        api_key="offline",
+        cache=None,
+        allow_pickle_read=False,
+    )
+    connect.prepare_pin_version(out, FittedModel(), "owner/m", type="joblib")
+    html = (out / "index.html").read_text(encoding="utf-8")
+    assert "allow_pickle_read=True" in html
+    assert "allow_pickle_read=False" not in html
+
+
+def test_non_joblib_snippets_keep_the_board_pickle_setting(tmp_path, monkeypatch):
+    _, html, page = _render(tmp_path, monkeypatch, pd.DataFrame({"v": [1]}), "csv")
+    assert "allow_pickle_read" not in html
+    assert PICKLE_COMMENT not in html
+    assert 'board_connect(auth = "envvar")' in page.codes["pin-r"]
+    assert page.codes["pin-r"].endswith('pin_read(board, "owner/thing")')
+
+
+@pytest.mark.parametrize("description", [None, ""])
+def test_missing_description_renders_nothing(tmp_path, monkeypatch, description):
+    _, html, _ = _render(tmp_path, monkeypatch, {"a": 1}, "json", description=description)
+    assert "None" not in html
+    assert 'class="description"' not in html
+
+
+def test_description_renders_when_present(tmp_path, monkeypatch):
+    _, html, _ = _render(
+        tmp_path, monkeypatch, {"a": 1}, "json", description="About this pin"
+    )
+    assert '<p class="description">About this pin</p>' in html
+
+
+def test_page_copy_names_a_pin_not_data(tmp_path, monkeypatch):
+    _, html, _ = _render(tmp_path, monkeypatch, {"a": 1}, "json", name="owner/thing")
+    assert "<title>owner/thing · Posit Connect Pin</title>" in html
+    assert "Use this pin" in html
+    assert "Files and metadata stay together in this pin." in html
+    for old in ("Use this data", "Data pin", "Data and metadata stay together"):
+        assert old not in html
+
+
+def test_version_always_renders_and_hash_renders_when_present(tmp_path, monkeypatch):
+    meta, html, _ = _render(tmp_path, monkeypatch, {"a": 1}, "json")
+    assert meta.pin_hash
+    assert f"<dt>Version</dt><dd>{meta.version.version}</dd>" in html
+    assert f"<dt>Content hash</dt><dd>{meta.pin_hash}</dd>" in html
+
+
+@pytest.mark.parametrize("missing", [None, ""])
+def test_missing_hash_renders_no_hash_row(tmp_path, monkeypatch, missing):
+    meta, _, _ = _render(tmp_path, monkeypatch, {"a": 1}, "json")
+    meta = dataclasses.replace(meta, pin_hash=missing)
+    out = tmp_path / "second"
+    out.mkdir()
+    _connect()._finalize_pin_version(out, {"a": 1}, "owner/thing", meta, True)
+    html = (out / "index.html").read_text(encoding="utf-8")
+    assert "Content hash" not in html
+    assert "None" not in html
+    assert f"<dt>Version</dt><dd>{meta.version.version}</dd>" in html

@@ -394,7 +394,9 @@ class BaseBoard:
             This gets stored on the Meta.user field.
         data_dict:
             A YAML file path. By default, looks for data-dict.yaml in the working
-            directory. Pass None to disable discovery, or supply YAML text in
+            directory, but only when `x` is a data frame. Discovery does not apply
+            to other objects. Pass a path to attach a dictionary to another object.
+            Pass None to skip the dictionary, or supply YAML text in
             metadata["data_dict"]. On Connect the dictionary appears as a preview tab.
         versioned:
             Whether the pin should be versioned. Defaults to versioning.
@@ -517,9 +519,11 @@ class BaseBoard:
             This gets stored on the Meta.user field.
         data_dict:
             A YAML file path. By default, looks for data-dict.yaml alongside the
-            uploaded files when they share a directory. Pass None to disable
-            discovery, or supply YAML text in metadata["data_dict"]. On Connect
-            the dictionary appears as a preview tab.
+            uploaded files when they share a directory. Discovery applies to data
+            frames and uploaded files only. Pass a path to attach a dictionary
+            from another place. Pass None to skip the dictionary, or supply YAML
+            text in metadata["data_dict"]. On Connect the dictionary appears as a
+            preview tab.
         force_identical_write:
             Store a new version even when only the metadata changes.
         """
@@ -867,7 +871,7 @@ class BaseBoard:
         return touch_access_time(path_to_hashed)
 
 
-def board_deparse(board: BaseBoard):
+def board_deparse(board: BaseBoard, *, allow_pickle_read: bool | None = None):
     """Return a representation of how a board could be reconstructed.
 
     Note that this function does not try to represent the exact arguments used
@@ -878,6 +882,8 @@ def board_deparse(board: BaseBoard):
     ----------
     board:
         A pins board to be represented.
+    allow_pickle_read:
+        If not None, use this value instead of the board's own setting.
 
     Examples
     --------
@@ -901,8 +907,10 @@ def board_deparse(board: BaseBoard):
     >>> board_deparse(board_folder(path="a/b/c", allow_pickle_read=True))
     "board_folder('a/b/c', allow_pickle_read=True)"
     """
-    if board.allow_pickle_read is not None:
-        allow_pickle = f", allow_pickle_read={repr(board.allow_pickle_read)}"
+    if allow_pickle_read is None:
+        allow_pickle_read = board.allow_pickle_read
+    if allow_pickle_read is not None:
+        allow_pickle = f", allow_pickle_read={repr(allow_pickle_read)}"
     else:
         allow_pickle = ""
 
@@ -1311,7 +1319,10 @@ class BoardRsConnect(BaseBoard):
                 {"name": file, "url": quote(file, safe="")} for file in all_files
             ],
             "pin_metadata": meta,
-            "board_deparse": board_deparse(self),
+            "board_deparse": board_deparse(
+                self, allow_pickle_read=True if meta.type == "joblib" else None
+            ),
+            "is_joblib": meta.type == "joblib",
             "data_preview": json.dumps(preview).replace("<", "\\u003c"),
             "has_preview": bool(preview.get("columns")),
             "has_dictionary": has_dictionary,

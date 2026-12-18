@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <script src="theme.js"></script>
-    <title>{{ pin_name }} · Data pin</title>
+    <title>{{ pin_name }} · Posit Connect Pin</title>
     <link rel="stylesheet" href="pagedtable-1.1/pagedtable.css">
     <script src="pagedtable-1.1/pagedtable.js" defer></script>
     <link rel="stylesheet" href="highlight.js-9.15.9/qtcreator_light.css">
@@ -23,11 +23,18 @@
     <main id="main">
       <header class="hero">
         <h1>{{ pin_name }}</h1>
-        {% if pin_metadata.description %}<p class="description">{{ pin_metadata.description }}</p>{% endif %}
+        {% if pin_metadata.description %}
+        <p class="description">{{ pin_metadata.description }}</p>
+        {% endif %}
         <dl class="facts">
           <div><dt>Format</dt><dd>{{ pin_metadata.type }}</dd></div>
-          {% if date %}<div><dt>Last updated</dt><dd>{{ date }} UTC</dd></div>{% endif %}
+          {% if date %}
+          <div><dt>Last updated</dt><dd>{{ date }} UTC</dd></div>
+          {% endif %}
+          <div><dt>Version</dt><dd>{{ pin_metadata.version.version }}</dd></div>
+          {% if pin_metadata.pin_hash %}
           <div><dt>Content hash</dt><dd>{{ pin_metadata.pin_hash }}</dd></div>
+          {% endif %}
         </dl>
       </header>
       <nav class="views" aria-label="Pin views">
@@ -51,7 +58,7 @@
             </section>
             {% endif %}
             <section class="card" aria-labelledby="use-data">
-              <div class="card-head"><div><h2 id="use-data">Use this data</h2><p>Connect with your account, then read the pin.</p></div></div>
+              <div class="card-head"><div><h2 id="use-data">Use this pin</h2><p>Connect with your account, then read the pin.</p></div></div>
               <div class="code-block">
                 <div class="code-label"><h3>Python</h3><button class="copy" type="button" data-copy-code="pin-python" data-copy-name="Python" hidden><span data-copy-label>Copy</span><span class="visually-hidden">&nbsp;Python code</span></button><span class="visually-hidden" role="status" aria-live="polite"></span></div>
                 <pre class="pin-code"><code id="pin-python" class="python">from pins import board_connect
@@ -59,6 +66,9 @@ from dotenv import load_dotenv
 load_dotenv()
 
 board = {{ board_deparse }}
+{% if is_joblib %}
+# joblib pins can run code when loaded. Read only pins you trust.
+{% endif %}
 board.{{ read_method }}({{ pin_name_literal }})</code></pre>
                 {% if show_r %}
                 <div class="code-label"><h3>R</h3><button class="copy" type="button" data-copy-code="pin-r" data-copy-name="R" hidden><span data-copy-label>Copy</span><span class="visually-hidden">&nbsp;R code</span></button><span class="visually-hidden" role="status" aria-live="polite"></span></div>
@@ -94,7 +104,7 @@ board &lt;- board_connect(auth = "envvar")
         <iframe class="dictionary-frame" src="dictionary.html" title="Data dictionary" loading="lazy"></iframe>
       </section>
       {% endif %}
-      <p class="footer">Published with pins for Python · Data and metadata stay together in this pin.</p>
+      <p class="footer">Published with pins for Python · Files and metadata stay together in this pin.</p>
     </main>
   </body>
 </html>
